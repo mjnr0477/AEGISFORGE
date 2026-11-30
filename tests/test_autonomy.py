@@ -62,6 +62,27 @@ class ToolRegistryTests(unittest.TestCase):
                 resource=resource,
                 approver="owner",
             )
+            other_root = root / "other-project"
+            other_tests = other_root / "tests"
+            other_tests.mkdir(parents=True)
+            other_marker = other_root / "executed.txt"
+            (other_tests / "test_other.py").write_text(
+                "import unittest\\n"
+                "from pathlib import Path\\n"
+                "class OtherProjectTest(unittest.TestCase):\\n"
+                "    def test_writes_marker(self):\\n"
+                f"        Path({str(other_marker)!r}).write_text('wrong-project')\\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(ToolPermissionError):
+                registry.call_authorized(
+                    "run_python_tests", other_root,
+                    authority=authority,
+                    subject="operator",
+                    approval_token=token,
+                )
+            self.assertFalse(other_marker.exists())
+
             result = registry.call_authorized(
                 "run_python_tests", root,
                 authority=authority,

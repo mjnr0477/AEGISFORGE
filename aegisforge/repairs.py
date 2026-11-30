@@ -580,10 +580,12 @@ def apply_repairs(
     proposals: list[RepairProposal],
     backup_dir: str | Path | None = None,
 ) -> list[Path]:
-    """Apply deterministic repairs with descriptor-relative backups and replacement.
+    """Apply repairs with durable recovery records and descriptor-relative writes.
 
-    On platforms without the required descriptor-relative filesystem primitives,
-    mutation fails closed rather than falling back to race-prone path-based writes.
+    A transaction journal is fsynced before the first source replacement. If the
+    process stops mid-batch, recover_repairs() can restore files whose contents
+    still match the recorded replacement digest. Unrelated concurrent edits are
+    reported and never overwritten.
     """
     root = Path(target).expanduser().resolve()
     if not root.is_dir():
@@ -597,12 +599,24 @@ def apply_repairs(
     if len(proposals) > MAX_FILES:
         raise ValueError(f"repair proposal count exceeds {MAX_FILES}")
 
+    transaction_id = secrets.token_hex(16)
+    journal_name = f"{transaction_id}.json"
     root_fd = _open_directory_chain(root)
-    parent_fds: list[int] = []
+    transactions_fd: int | None = None
     backup_fd: int | None = None
+    recovery_fd: int | None = None
+    recovery_parent_fd: int | None = None
+    parent_fds: list[int] = []
     validated: list[dict[str, Any]] = []
     written: list[dict[str, Any]] = []
+    journal_created = False
+    recovery_is_user_backup = backup_dir is None
+    backup_root: Path
+    recovery_backup_root: Path
     try:
+        transactions_fd = _open_relative_directory(
+            root_fd, (".aegisforge", "transactions"), create=True
+        )
         total_bytes = 0
         seen_paths: set[str] = set()
         for proposal in proposals:
@@ -643,6 +657,7 @@ def apply_repairs(
             validated.append({
                 "path": candidate,
                 "name": relative.parts[-1],
+                "relative_path": normalized,
                 "parent_fd": parent_fd,
                 "proposal": proposal,
                 "original_bytes": raw,
@@ -654,36 +669,76 @@ def apply_repairs(
             backup_base = root / ".aegisforge" / "backups"
             backup_parent_fd = _open_directory_path(backup_base, create=True)
             try:
-                stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-                stamp = f"{stamp}-{secrets.token_hex(4)}"
-                os.mkdir(stamp, 0o700, dir_fd=backup_parent_fd)
+                os.mkdir(transaction_id, 0o700, dir_fd=backup_parent_fd)
                 os.fsync(backup_parent_fd)
-                backup_fd = os.open(stamp, _directory_flags(), dir_fd=backup_parent_fd)
-                backup_root = backup_base / stamp
+                backup_fd = os.open(transaction_id, _directory_flags(), dir_fd=backup_parent_fd)
             finally:
                 os.close(backup_parent_fd)
+            backup_root = backup_base / transaction_id
+            recovery_backup_root = backup_root
+            recovery_fd = backup_fd
         else:
             backup_root = Path(os.path.abspath(Path(backup_dir).expanduser()))
             backup_fd = _open_directory_path(backup_root, create=True)
+            recovery_base = root / ".aegisforge" / "recovery"
+            recovery_parent_fd = _open_directory_path(recovery_base, create=True)
+            try:
+                os.mkdir(transaction_id, 0o700, dir_fd=recovery_parent_fd)
+                os.fsync(recovery_parent_fd)
+                recovery_fd = os.open(transaction_id, _directory_flags(), dir_fd=recovery_parent_fd)
+            finally:
+                os.close(recovery_parent_fd)
+                recovery_parent_fd = None
+            recovery_backup_root = recovery_base / transaction_id
 
         backups: list[Path] = []
         for item in validated:
-            proposal = item["proposal"]
-            relative = PurePosixPath(proposal.path)
-            destination_fd = _open_relative_directory(
-                backup_fd, tuple(relative.parts[:-1]), create=True
+            relative = PurePosixPath(item["relative_path"])
+            recovery_destination_fd = _open_relative_directory(
+                recovery_fd, tuple(relative.parts[:-1]), create=True
             )
             try:
                 _write_new_file_at(
-                    destination_fd,
+                    recovery_destination_fd,
                     relative.parts[-1],
                     item["original_bytes"],
                     item["original_info"],
                 )
-                os.fsync(destination_fd)
+                os.fsync(recovery_destination_fd)
             finally:
-                os.close(destination_fd)
+                os.close(recovery_destination_fd)
+
+            if not recovery_is_user_backup:
+                user_destination_fd = _open_relative_directory(
+                    backup_fd, tuple(relative.parts[:-1]), create=True
+                )
+                try:
+                    _write_new_file_at(
+                        user_destination_fd,
+                        relative.parts[-1],
+                        item["original_bytes"],
+                        item["original_info"],
+                    )
+                    os.fsync(user_destination_fd)
+                finally:
+                    os.close(user_destination_fd)
             backups.append(backup_root.joinpath(*relative.parts))
+
+        manifest = {
+            "version": 1,
+            "transaction_id": transaction_id,
+            "backup_root": recovery_backup_root.relative_to(root).as_posix(),
+            "entries": [
+                {
+                    "path": item["relative_path"],
+                    "original_sha256": _sha256(item["original_bytes"]),
+                    "replacement_sha256": _sha256(item["replacement_bytes"]),
+                }
+                for item in validated
+            ],
+        }
+        _write_json_file_at(transactions_fd, journal_name, manifest)
+        journal_created = True
 
         for item in validated:
             current_bytes, current_info = _read_regular_file_at(
@@ -725,6 +780,22 @@ def apply_repairs(
                 "Repair verification failed; targeted finding(s) remain: "
                 + ", ".join(sorted(set(remaining)))
             )
+
+        os.unlink(journal_name, dir_fd=transactions_fd)
+        os.fsync(transactions_fd)
+        journal_created = False
+        if not recovery_is_user_backup:
+            if recovery_fd is not None:
+                os.close(recovery_fd)
+                recovery_fd = None
+            recovery_parent_fd = _open_relative_directory(
+                root_fd, (".aegisforge", "recovery")
+            )
+            try:
+                _remove_tree_at(recovery_parent_fd, transaction_id)
+            finally:
+                os.close(recovery_parent_fd)
+                recovery_parent_fd = None
         return backups
     except BaseException as original_error:
         rollback_errors: list[str] = []
@@ -755,12 +826,43 @@ def apply_repairs(
                 )
         if rollback_errors:
             raise RuntimeError(
-                f"{original_error}; rollback incomplete: " + "; ".join(rollback_errors)
+                f"{original_error}; rollback incomplete; run 'aegisforge repair "
+                f"{root} --recover' after reconciling external changes: "
+                + "; ".join(rollback_errors)
             ) from original_error
+
+        if journal_created and transactions_fd is not None:
+            try:
+                os.unlink(journal_name, dir_fd=transactions_fd)
+                os.fsync(transactions_fd)
+                journal_created = False
+            except OSError:
+                # Keep the durable record if it cannot be safely removed.
+                pass
+        if not recovery_is_user_backup and not journal_created:
+            try:
+                if recovery_fd is not None:
+                    os.close(recovery_fd)
+                    recovery_fd = None
+                cleanup_parent_fd = _open_relative_directory(
+                    root_fd, (".aegisforge", "recovery")
+                )
+                try:
+                    _remove_tree_at(cleanup_parent_fd, transaction_id)
+                finally:
+                    os.close(cleanup_parent_fd)
+            except OSError:
+                pass
         raise
     finally:
+        if recovery_fd is not None and recovery_fd is not backup_fd:
+            os.close(recovery_fd)
         if backup_fd is not None:
             os.close(backup_fd)
+        if recovery_parent_fd is not None:
+            os.close(recovery_parent_fd)
+        if transactions_fd is not None:
+            os.close(transactions_fd)
         for parent_fd in parent_fds:
             os.close(parent_fd)
         os.close(root_fd)

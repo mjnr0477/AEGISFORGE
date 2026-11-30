@@ -7,6 +7,7 @@ from pathlib import Path
 from . import __version__
 from .authority import AuthorityKernel, DEFAULT_CAPABILITIES
 from .engine import load_plan_file, run_repair_trial, run_trial
+from .engineering import build_engineering_plan, discover_project, run_python_tests
 from .autonomy import create_local_registry, run_audit_mission
 from .baselines import compare_with_baseline, create_baseline, load_baseline
 from .models import SEVERITY_ORDER
@@ -26,6 +27,18 @@ def build_parser() -> argparse.ArgumentParser:
     project_map.add_argument("target", help="Local project directory")
     project_map.add_argument("--format", choices=("text", "json"), default="text")
     project_map.add_argument("--output", help="Write the index to a file instead of stdout")
+
+    plan = commands.add_parser("plan", help="Discover a project and create a deterministic engineering plan")
+    plan.add_argument("target", help="Local project directory")
+    plan.add_argument("--format", choices=("text", "json"), default="text")
+
+    test = commands.add_parser("test", help="Preview or explicitly run a discovered Python unittest suite")
+    test.add_argument("target", help="Local project directory whose tests you own or trust")
+    test.add_argument("--run", action="store_true", help="Explicitly approve execution of the selected project test suite")
+    test.add_argument("--test-id", help="Select one discovered suite when more than one exists")
+    test.add_argument("--timeout", type=int, default=120, help="Execution timeout in seconds (1-300; default: 120)")
+    test.add_argument("--format", choices=("text", "json"), default="text")
+
 
     scan = commands.add_parser("scan", help="Scan a local project directory")
     scan.add_argument("target", help="Directory you own or are authorized to assess")
@@ -123,6 +136,79 @@ def _run_doctor(args: argparse.Namespace) -> int:
         overall = "HEALTHY" if report.ok else "NEEDS ATTENTION"
         print(f"Overall: {overall}")
     return 0 if report.ok else 2
+
+
+def _run_plan(args: argparse.Namespace) -> int:
+    plan = build_engineering_plan(args.target)
+    if args.format == "json":
+        sys.stdout.write(json.dumps(plan.to_dict(), indent=2, ensure_ascii=False) + "\n")
+    else:
+        print("AegisForge engineering plan")
+        print(f"Project: {plan.project}")
+        print(f"Plan status: {plan.status}")
+        print("Detected stacks: " + (", ".join(plan.profile.detected_stacks) or "not identified"))
+        print(f"Supported files: {plan.profile.source_file_count} | skipped: {plan.profile.skipped_file_count}")
+        if plan.profile.manifest_paths:
+            print("Manifests: " + ", ".join(plan.profile.manifest_paths))
+        if plan.profile.entrypoint_candidates:
+            print("Entrypoint candidates: " + ", ".join(plan.profile.entrypoint_candidates))
+        print("\nTasks:")
+        for task in plan.tasks:
+            approval = " [APPROVAL REQUIRED]" if task.requires_approval else ""
+            dependencies = f" (after: {', '.join(task.depends_on)})" if task.depends_on else ""
+            print(f"  [{task.status.upper()}] {task.task_id}{approval}{dependencies}")
+            print(f"    {task.title} — {task.description}")
+        for warning in plan.warnings:
+            print(f"WARNING: {warning}")
+        print("\nPlanning did not execute project code or modify files.")
+    return 2 if plan.status == "incomplete" else 0
+
+
+def _run_test(args: argparse.Namespace) -> int:
+    profile = discover_project(args.target)
+    result = None
+    if args.run:
+        result = run_python_tests(
+            args.target,
+            test_id=args.test_id,
+            approve_execution=True,
+            timeout_seconds=args.timeout,
+        )
+    elif args.test_id:
+        matches = [item for item in profile.test_commands if item.test_id == args.test_id]
+        if not matches:
+            raise ValueError(f"unknown test_id {args.test_id!r}")
+    if args.format == "json":
+        payload = {
+            "tool": "AegisForge",
+            "operation": "test_execution" if args.run else "test_preview",
+            "status": result.status if result else "preview_only",
+            "execution_approval_required": not args.run,
+            "profile": profile.to_dict(),
+            "result": result.to_dict() if result else None,
+        }
+        sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+    else:
+        print("AegisForge project test runner")
+        print(f"Project: {profile.project}")
+        if not profile.test_commands:
+            print("No supported Python unittest suites were discovered.")
+        for candidate in profile.test_commands:
+            print(f"\n{candidate.test_id} ({len(candidate.test_files)} test file(s))")
+            print("  " + " ".join(candidate.command))
+        if result is None:
+            print("\nPreview only. No project code was executed.")
+            if profile.test_commands:
+                print("Review the command, then rerun with --run to explicitly approve execution.")
+        else:
+            print(f"\nTest status: {result.status}")
+            print(f"Exit code: {result.return_code} | duration: {result.duration_seconds:.3f}s")
+            sys.stdout.write(result.output)
+    if profile.warnings:
+        return 2
+    if result is None:
+        return 0
+    return 0 if result.status == "passed" else (1 if result.status == "failed" else 2)
 
 
 def _run_scan(args: argparse.Namespace) -> int:
@@ -454,6 +540,10 @@ def main(argv=None) -> int:
             return 0
         if args.command == "tools":
             return _run_tools(args)
+        if args.command == "plan":
+            return _run_plan(args)
+        if args.command == "test":
+            return _run_test(args)
         if args.command == "mission" and args.mission_action == "audit":
             return _run_mission(args)
         if args.command == "mission" and args.mission_action == "trial":

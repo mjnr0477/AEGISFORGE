@@ -56,7 +56,7 @@ class AnalyzerTests(unittest.TestCase):
             blocked = root / "restricted"
             blocked.mkdir()
             source = root / "visible.py"
-            source.write_text("eval(user_input)\\n", encoding="utf-8")
+            source.write_text("eval(user_input)\n", encoding="utf-8")
             real_scandir = os.scandir
 
             def deny_restricted_directory(path):

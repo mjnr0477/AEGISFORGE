@@ -173,8 +173,9 @@ class RepairTests(unittest.TestCase):
                     src, dst, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd
                 )
 
-            with patch("aegisforge.repairs.os.rename", side_effect=swap_target_then_rename):
-                backups = apply_repairs(root, proposals)
+            with patch("aegisforge.repairs._supports_safe_repair_dir_fd", return_value=True):
+                with patch("aegisforge.repairs.os.rename", side_effect=swap_target_then_rename):
+                    backups = apply_repairs(root, proposals)
 
             self.assertTrue(injected)
             self.assertEqual(source.read_text(encoding="utf-8"), "DEBUG=false\n")

@@ -1,4 +1,5 @@
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -69,6 +70,53 @@ class BaselineTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "write limit"):
                     create_baseline(result, path)
             self.assertFalse(path.exists())
+
+    def test_load_baseline_rejects_duplicate_json_object_keys(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "baseline.json"
+            path.write_text(
+                '{"tool":"AegisForge","tool":"AegisForge","schema_version":1,'
+                '"project":"project","scanned_files":0,"findings":[]}',
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "duplicate JSON object key"):
+                load_baseline(path)
+
+    def test_load_baseline_rejects_non_regular_files_without_blocking(self):
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("named pipes are unavailable")
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "baseline.pipe"
+            os.mkfifo(path)
+            with self.assertRaisesRegex(ValueError, "regular file"):
+                load_baseline(path)
+
+    def test_load_baseline_rejects_symbolic_links(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            target = base / "real.json"
+            target.write_text('{"schema_version":1}', encoding="utf-8")
+            link = base / "linked.json"
+            try:
+                link.symlink_to(target)
+            except (OSError, NotImplementedError):
+                self.skipTest("symbolic links are unavailable")
+            with self.assertRaisesRegex(ValueError, "regular file"):
+                load_baseline(link)
+
+    def test_create_baseline_refuses_symlinked_destination_parent(self):
+        with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryDirectory() as outside:
+            project = Path(temp) / "project"
+            project.mkdir()
+            metadata = project / ".aegisforge"
+            try:
+                metadata.symlink_to(Path(outside), target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("directory symlinks are unavailable")
+            result = ScanResult(str(project), 0, 0, [], [])
+            with self.assertRaises((OSError, ValueError)):
+                create_baseline(result, metadata / "baseline.json")
+            self.assertFalse((Path(outside) / "baseline.json").exists())
 
     def test_rejects_unknown_schema(self):
         with tempfile.TemporaryDirectory() as temp:

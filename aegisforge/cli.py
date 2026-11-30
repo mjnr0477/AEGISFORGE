@@ -5,12 +5,14 @@ import sys
 from pathlib import Path
 
 from . import __version__
+from .authority import AuthorityKernel, DEFAULT_CAPABILITIES
+from .engine import load_plan_file, run_repair_trial, run_trial
 from .autonomy import create_local_registry, run_audit_mission
 from .baselines import compare_with_baseline, create_baseline, load_baseline
 from .models import SEVERITY_ORDER
 from .project_map import build_project_map
 from .reporters import to_json, to_markdown, to_sarif, to_text
-from .repairs import apply_repairs, propose_repairs
+from .repairs import apply_repairs, inspect_repair_recovery, propose_repairs, recover_repairs
 from .rules import RULES
 from .scanner import scan_directory
 from .webserver import serve
@@ -35,12 +37,17 @@ def build_parser() -> argparse.ArgumentParser:
     repair.add_argument("target", help="Project directory you own or are authorized to modify")
     repair.add_argument("--apply", action="store_true", help="Apply supported changes after creating backups")
     repair.add_argument("--backup-dir", help="Optional directory for original-file backups")
+    repair.add_argument("--recover", action="store_true", help="Recover interrupted repair transactions without overwriting conflicting external changes")
+    repair.add_argument("--dry-run", action="store_true", help="Preview --recover without changing files or journals")
 
     server = commands.add_parser("serve", help="Open the local browser security workbench")
     server.add_argument("--host", choices=("127.0.0.1", "::1"), default="127.0.0.1")
     server.add_argument("--port", type=int, default=8765)
 
     commands.add_parser("rules", help="List checks included in this release")
+
+    doctor = commands.add_parser("doctor", help="Run read-only installation and integration health checks")
+    doctor.add_argument("--format", choices=("text", "json"), default="text")
 
     tools = commands.add_parser("tools", help="List the explicitly registered local tools")
     tools.add_argument("--format", choices=("text", "json"), default="text")
@@ -52,6 +59,29 @@ def build_parser() -> argparse.ArgumentParser:
     audit.add_argument("--apply-supported-repairs", action="store_true", help="Explicitly approve built-in local file changes")
     audit.add_argument("--backup-dir", help="Optional directory for repair backups")
     audit.add_argument("--format", choices=("text", "json"), default="text")
+
+    trial = mission_actions.add_parser(
+        "trial",
+        help="Evaluate proposed edits in a disposable workspace without changing project files",
+    )
+    trial.add_argument("target", help="Local project directory you own or are authorized to assess")
+    trial.add_argument("--plan", help="Optional strict JSON replacement plan with expected SHA-256 hashes")
+    trial.add_argument("--format", choices=("text", "json"), default="text")
+    trial.add_argument("--output", help="Write the trial report to this file instead of stdout")
+
+    authority = commands.add_parser("authority", help="Evaluate a scoped capability policy and record the decision")
+    authority_actions = authority.add_subparsers(dest="authority_action", required=True)
+    check = authority_actions.add_parser("check", help="Check one exact-scope capability (never runs the requested action)")
+    check.add_argument("--policy", required=True, help="Version 1 JSON policy file")
+    check.add_argument("--audit-log", required=True, help="Append-only JSONL decision log path")
+    check.add_argument("--subject", required=True, help="Caller identity asserted by the invoking host")
+    check.add_argument("--capability", required=True, help="Named capability, e.g. project.inspect")
+    check.add_argument("--resource", required=True, help="Exact resource identifier; no wildcard matching")
+    check.add_argument("--format", choices=("text", "json"), default="text")
+
+    inspect = authority_actions.add_parser("audit", help="Verify and inspect a saved authority audit ledger")
+    inspect.add_argument("--audit-log", required=True, help="Existing append-only JSONL audit log")
+    inspect.add_argument("--format", choices=("text", "json"), default="text")
 
     baseline = commands.add_parser("baseline", help="Create or compare a local finding baseline")
     actions = baseline.add_subparsers(dest="baseline_action", required=True)
@@ -78,6 +108,22 @@ def _write_report(report: str, destination: str | None) -> int:
         return 2
     print(f"Report written to {path}")
     return 0
+
+def _run_doctor(args: argparse.Namespace) -> int:
+    from .doctor import run_doctor
+
+    report = run_doctor()
+    if args.format == "json":
+        sys.stdout.write(json.dumps(report.to_dict(), indent=2, ensure_ascii=False) + "\n")
+    else:
+        print(f"AegisForge doctor — version {report.version}")
+        for check in report.checks:
+            status = "PASS" if check.ok else "FAIL"
+            print(f"[{status}] {check.name}: {check.detail}")
+        overall = "HEALTHY" if report.ok else "NEEDS ATTENTION"
+        print(f"Overall: {overall}")
+    return 0 if report.ok else 2
+
 
 def _run_scan(args: argparse.Namespace) -> int:
     result = scan_directory(args.target)
@@ -124,6 +170,53 @@ def _run_map(args: argparse.Namespace) -> int:
     return 2 if project_map.warnings else 0
 
 def _run_repair(args: argparse.Namespace) -> int:
+    if args.recover:
+        if args.apply:
+            raise ValueError("--recover and --apply cannot be used together")
+        reports = (
+            inspect_repair_recovery(args.target)
+            if args.dry_run else recover_repairs(args.target)
+        )
+        if not reports:
+            print("No interrupted repair transactions were found.")
+            if args.dry_run:
+                print("Dry run only; no files or journals were changed.")
+            return 0
+        conflicts_found = False
+        for report in reports:
+            print(f"Repair transaction {report['transaction_id']}:")
+            if report["status"] == "committed":
+                if args.dry_run:
+                    print("  Action: would remove committed journal (no rollback)")
+                else:
+                    print("  Status: committed journal cleaned")
+                continue
+            if args.dry_run:
+                print(f"  Would restore: {len(report['would_restore'])}")
+                print(f"  Already original: {len(report['unchanged'])}")
+            else:
+                print(f"  Restored: {len(report['restored'])}")
+                print(f"  Already original: {len(report['unchanged'])}")
+            print(f"  Conflicts: {len(report['conflicts'])}")
+            for path in report["conflicts"]:
+                reason = report.get("conflict_reasons", {}).get(path)
+                suffix = f" — {reason}" if reason else ""
+                print(f"    CONFLICT — {path}{suffix}")
+            conflicts_found = conflicts_found or bool(report["conflicts"])
+        if args.dry_run:
+            print("Dry run only; no files or journals were changed.")
+            if conflicts_found:
+                print("Resolve the reported conflicts before running recovery.")
+                return 2
+            print("Recovery preview is clean; rerun without --dry-run to apply it.")
+            return 0
+        if conflicts_found:
+            print("Conflicting files were left untouched; journals were retained for manual reconciliation.")
+            return 2
+        print("Interrupted repair transactions recovered.")
+        return 0
+    if args.dry_run:
+        raise ValueError("--dry-run is only valid with --recover")
     proposals = propose_repairs(args.target)
     if not proposals:
         print("No supported conservative repairs were found.")
@@ -194,6 +287,129 @@ def _run_mission(args: argparse.Namespace) -> int:
             print("\nNo files were changed. Review proposals, then rerun with --apply-supported-repairs to authorize them.")
     return 2 if result.status in {"failed", "incomplete"} else 0
 
+def _run_mission_trial(args: argparse.Namespace) -> int:
+    result = (
+        run_trial(args.target, load_plan_file(args.plan))
+        if args.plan else run_repair_trial(args.target)
+    )
+    if args.format == "json":
+        report = json.dumps(result, indent=2, ensure_ascii=False) + "\n"
+    else:
+        lines = [
+            "AegisForge mission trial",
+            f"Target: {result['target']}",
+            f"Decision: {result['decision']}",
+            f"Reason: {result.get('reason', '')}",
+            f"Changed files: {', '.join(result.get('changed_files', [])) or 'none'}",
+        ]
+        for item in result.get("resolved_findings", []):
+            lines.append(f"RESOLVED {item['rule_id']} {item['path']}:{item['line']}")
+        for item in result.get("introduced_findings", []):
+            lines.append(
+                f"INTRODUCED [{item['severity'].upper()}] "
+                f"{item['rule_id']} {item['path']}:{item['line']}"
+            )
+        lines.append("Original project modified: no")
+        lines.append("Candidate project code executed: no")
+        report = "\n".join(lines) + "\n"
+
+    status = _write_report(report, args.output)
+    if status:
+        return status
+    return 1 if result["decision"] == "rejected" else 0
+
+
+def _run_authority_check(args: argparse.Namespace) -> int:
+    kernel = AuthorityKernel.from_policy_file(
+        DEFAULT_CAPABILITIES,
+        args.policy,
+        audit_path=args.audit_log,
+    )
+    decision = kernel.authorize(
+        subject=args.subject,
+        capability=args.capability,
+        resource=args.resource,
+    )
+    if args.format == "json":
+        sys.stdout.write(json.dumps(decision.to_dict(), indent=2, ensure_ascii=False) + "\n")
+    else:
+        status = "ALLOW" if decision.allowed else "DENY"
+        print(f"Authority decision: {status}")
+        print(f"Subject: {decision.subject}")
+        print(f"Capability: {decision.capability}")
+        print(f"Exact resource: {decision.resource}")
+        print(f"Reason: {decision.reason}")
+        print(f"Audit sequence: {decision.audit_sequence}")
+        print("No operation was executed by this check.")
+    return 0 if decision.allowed else 1
+
+
+def _run_authority_audit(args: argparse.Namespace) -> int:
+    path = Path(args.audit_log).expanduser()
+    if not path.is_file():
+        raise FileNotFoundError(f"audit log does not exist or is not a regular file: {path}")
+
+    # Construction verifies the complete hash chain before any data is displayed.
+    # This command intentionally performs no writes and never retries an execution.
+    kernel = AuthorityKernel(DEFAULT_CAPABILITIES, audit_path=path)
+    entries = kernel.audit_entries()
+    pending = kernel.pending_executions()
+    if args.format == "json":
+        payload = {
+            "tool": "AegisForge",
+            "verified": True,
+            "entry_count": len(entries),
+            "entries": entries,
+            "pending_count": len(pending),
+            "pending_executions": pending,
+        }
+        sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+        return 0
+
+    print("Authority audit ledger: VERIFIED")
+    print(f"Entries: {len(entries)}")
+    for entry in entries:
+        event = entry["event"]
+        event_type = event.get("type", "unknown")
+        prefix = f"[{entry['sequence']:04d}] {entry['timestamp']} {event_type}"
+        if event_type == "authorization_decision":
+            verdict = "ALLOW" if event.get("allowed") else "DENY"
+            detail = (
+                f"{verdict} {event.get('subject')} {event.get('capability')} "
+                f"@ {event.get('resource')} ({event.get('reason')})"
+            )
+        elif event_type == "execution_started":
+            detail = (
+                f"{event.get('adapter_id')}.{event.get('operation')} "
+                f"execution={event.get('execution_id')} "
+                f"@ {event.get('resource')}"
+            )
+        elif event_type == "execution_result":
+            detail = (
+                f"{event.get('outcome')} execution={event.get('execution_id')} "
+                f"duration_ms={event.get('duration_ms')}"
+            )
+        elif event_type == "approval_issued":
+            detail = (
+                f"{event.get('subject')} {event.get('capability')} "
+                f"@ {event.get('resource')} approver={event.get('approver')}"
+            )
+        else:
+            detail = "unrecognized event"
+        print(f"{prefix} — {detail}")
+
+    print(f"Unresolved executions: {len(pending)}")
+    for item in pending:
+        print(
+            f"  OUTCOME UNKNOWN {item['adapter_id']}.{item['operation']} "
+            f"execution={item['execution_id']} @ {item['resource']}"
+        )
+    if not pending:
+        print("  None")
+    print("This command is read-only. Reconcile unknown outcomes before retrying.")
+    return 0
+
+
 def _run_baseline_create(args: argparse.Namespace) -> int:
     result = scan_directory(args.target)
     destination = args.output or str(Path(result.root) / ".aegisforge" / "baseline.json")
@@ -230,6 +446,8 @@ def _run_baseline_compare(args: argparse.Namespace) -> int:
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.command == "doctor":
+            return _run_doctor(args)
         if args.command == "rules":
             for rule in RULES:
                 print(f"{rule.rule_id:12} {rule.severity.upper():8} {rule.title}\n             {rule.description}")
@@ -238,6 +456,12 @@ def main(argv=None) -> int:
             return _run_tools(args)
         if args.command == "mission" and args.mission_action == "audit":
             return _run_mission(args)
+        if args.command == "mission" and args.mission_action == "trial":
+            return _run_mission_trial(args)
+        if args.command == "authority" and args.authority_action == "check":
+            return _run_authority_check(args)
+        if args.command == "authority" and args.authority_action == "audit":
+            return _run_authority_audit(args)
         if args.command == "scan":
             return _run_scan(args)
         if args.command == "map":

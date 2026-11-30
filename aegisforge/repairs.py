@@ -134,6 +134,26 @@ def _reject_symlink_components(root: Path, candidate: Path) -> None:
         if current.is_symlink():
             raise RuntimeError(f"refusing symlink component in repair path: {current}")
 
+def _reject_backup_symlink_components(path: Path) -> Path:
+    """Return a lexical absolute path after rejecting symlinked backup components."""
+    expanded = path.expanduser()
+    absolute = Path(os.path.abspath(os.fspath(expanded)))
+    current = Path(absolute.anchor)
+    for part in absolute.parts[1:]:
+        current = current / part
+        try:
+            info = current.lstat()
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            raise RuntimeError(f"cannot validate backup directory component {current}: {exc}") from exc
+        if stat.S_ISLNK(info.st_mode):
+            raise RuntimeError(f"backup directory path contains a symlink component: {current}")
+        if not stat.S_ISDIR(info.st_mode):
+            raise RuntimeError(f"backup directory component is not a directory: {current}")
+    return absolute
+
+
 def apply_repairs(
     target: str | Path,
     proposals: list[RepairProposal],

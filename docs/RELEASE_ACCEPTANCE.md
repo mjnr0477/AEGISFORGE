@@ -23,6 +23,9 @@ Run a local inspection:
 aegisforge map ./project
 aegisforge scan ./project --format json --output report.json
 aegisforge mission audit ./project --format json
+aegisforge plan ./project
+aegisforge test ./project
+aegisforge test ./project --run
 aegisforge mission trial ./project
 ~~~
 
@@ -48,6 +51,29 @@ aegisforge repair ./project --recover
 ~~~
 
 The recovery path must preserve unrelated concurrent edits and refuse ambiguous or corrupted journals/backups rather than guessing.
+
+## Engineering discovery and test execution
+
+Verify deterministic planning without executing project content:
+
+~~~bash
+aegisforge plan ./project
+aegisforge plan ./project --format json
+~~~
+
+Preview supported Python unittest suites:
+
+~~~bash
+aegisforge test ./project
+~~~
+
+Only execute tests from a project you own or trust, using the explicit approval flag:
+
+~~~bash
+aegisforge test ./project --run
+~~~
+
+Test execution is not sandboxed and runs with the current user's filesystem and network permissions. It is bounded by a 1–300 second timeout and a 64 KiB captured-output limit. The autonomous registry additionally requires the exact-scope `project.test.execute` grant and a single-use approval token issued after host-authenticated consent.
 
 ## Authority and adapter workflows
 

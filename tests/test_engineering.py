@@ -114,12 +114,11 @@ class GuardedTestExecutionTests(unittest.TestCase):
                 f"        Path({str(marker)!r}).write_text('yes')\n",
             )
             result = run_python_tests(root, approve_execution=True)
-
-        self.assertEqual(result.status, "passed")
-        self.assertEqual(result.return_code, 0)
-        self.assertEqual(result.test_id, "python-unittest-tests")
-        self.assertTrue(marker.exists())
-        self.assertIn("Ran 1 test", result.output)
+            self.assertEqual(result.status, "passed")
+            self.assertEqual(result.return_code, 0)
+            self.assertEqual(result.test_id, "python-unittest-tests")
+            self.assertTrue(marker.exists())
+            self.assertIn("Ran 1 test", result.output)
 
     def test_failed_suite_returns_nonzero_status(self):
         with tempfile.TemporaryDirectory() as temp:

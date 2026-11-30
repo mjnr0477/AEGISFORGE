@@ -71,6 +71,7 @@ def run_doctor() -> DoctorReport:
             "scan_project",
             "map_project",
             "propose_repairs",
+            "trial_repairs",
             "apply_supported_repairs",
         }
         valid = (

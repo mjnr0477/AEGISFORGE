@@ -52,6 +52,14 @@ aegisforge repair ./project --recover
 
 The recovery path must preserve unrelated concurrent edits and refuse ambiguous or corrupted journals/backups rather than guessing.
 
+## Python source-to-sink data flow
+
+- Verify module and function-local import aliases for Flask request sources, subprocess/OS command sinks, dynamic evaluation, TLS verification, and related rules.
+- Verify local assignments, function parameters, lambda parameters, class namespace boundaries, and alias shadowing do not produce known false positives.
+- Verify bounded synchronous module-level helper summaries propagate taint through positional/keyword arguments and return values, with source-line provenance.
+- Keep the 12-round summary bound and explicitly test/document unsupported async helpers, methods, nested functions, dynamic dispatch, star arguments, and cross-file flows.
+- Confirm all source analysis is AST-based and never imports or executes scanned project code.
+
 ## Python project graph
 
 Run the structural mapper and verify the JSON report includes `dependencies`, `cross_file_calls`, and `circular_dependencies` in addition to module metadata. Confirm possible-submodule edges are labelled as possible, ambiguous package attributes are not silently resolved, and cycles retain source-line provenance. The browser workbench must render these graph fields as text and must not interpret project-controlled names as HTML.

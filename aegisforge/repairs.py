@@ -588,13 +588,7 @@ def recover_repairs(target: str | Path) -> list[dict[str, Any]]:
                 os.unlink(filename, dir_fd=transactions_fd)
                 os.fsync(transactions_fd)
                 if backup_parts[1] == "recovery":
-                    recovery_parent_fd = _open_relative_directory(
-                        root_fd, (".aegisforge", "recovery")
-                    )
-                    try:
-                        _remove_tree_at(recovery_parent_fd, transaction_id)
-                    finally:
-                        os.close(recovery_parent_fd)
+                    _cleanup_recovery_backup(root_fd, transaction_id)
         return reports
     finally:
         if transactions_fd is not None:

@@ -68,6 +68,9 @@ def run_doctor() -> DoctorReport:
         catalog = create_local_registry().describe()
         names = {item["name"] for item in catalog}
         expected = {
+            "discover_project",
+            "plan_engineering_work",
+            "run_python_tests",
             "scan_project",
             "map_project",
             "propose_repairs",
@@ -77,7 +80,7 @@ def run_doctor() -> DoctorReport:
         valid = (
             names == expected
             and all(item.get("capability") and item.get("scope_bound") for item in catalog)
-            and sum(bool(item["mutates"]) for item in catalog) == 1
+            and sum(bool(item["mutates"]) for item in catalog) == 2
         )
         checks.append(DoctorCheck(
             "local_tool_registry",

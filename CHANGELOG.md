@@ -1,6 +1,13 @@
 # Changelog
 
 ## 0.5.0 — scoped authority kernel
+- Add bounded interprocedural Python flow summaries for unambiguous synchronous module-level helper functions, including positional/keyword argument and returned-value propagation.
+- Preserve conservative limits: at most 12 summary rounds; no async-helper, method, nested-function, dynamic-dispatch, star-argument, or cross-file call resolution.
+- Add regression tests for helper sinks, multi-helper chains, tainted returns, keyword arguments, constants, and ambiguous duplicate function names.
+
+- Resolve common Python import aliases in static security checks and source-to-sink analysis, including module aliases and explicitly imported sink functions.
+- Keep function-, class-, and lambda-local alias mappings scoped during data-flow traversal to reduce cross-scope false positives.
+- Add positive and negative regression tests for aliased subprocess, OS command, Flask request, eval, and TLS-verification calls.
 - Added bounded local project discovery and deterministic dependency-ordered engineering plans.
 - Extended the Python project map with internal import/dependency edges, conservative cross-file call candidates, and strongly connected circular-import groups with source-line provenance.
 - Added browser and CLI rendering for dependency edges, cross-file calls, and direct/possible import-cycle groups; ambiguous package attributes and dynamic dispatch remain explicitly unresolved.

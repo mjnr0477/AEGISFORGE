@@ -110,7 +110,8 @@ def _run_doctor(args: argparse.Namespace) -> int:
         for check in report.checks:
             status = "PASS" if check.ok else "FAIL"
             print(f"[{status}] {check.name}: {check.detail}")
-        print(f"Overall: {"HEALTHY" if report.ok else "NEEDS ATTENTION"}")
+        overall = "HEALTHY" if report.ok else "NEEDS ATTENTION"
+        print(f"Overall: {overall}")
     return 0 if report.ok else 2
 
 

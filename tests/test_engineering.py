@@ -36,6 +36,16 @@ class ProjectDiscoveryTests(unittest.TestCase):
         self.assertEqual(profile.test_commands[0].test_root, "tests")
         self.assertEqual(profile.test_commands[0].command[-4:], ("discover", "-s", "tests", "-v"))
 
+    def test_nested_python_test_file_uses_its_real_parent_directory(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            package = root / "src" / "sample"
+            package.mkdir(parents=True)
+            (package / "test_app.py").write_text("import unittest\\n", encoding="utf-8")
+            profile = discover_project(root)
+        self.assertEqual(profile.test_commands[0].test_root, "src/sample")
+        self.assertEqual(profile.test_commands[0].command[-4:], ("discover", "-s", "src/sample", "-v"))
+
     def test_discovery_does_not_execute_project_code(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -155,6 +165,21 @@ class GuardedTestExecutionTests(unittest.TestCase):
         self.assertEqual(result.status, "output_limit")
         self.assertTrue(result.output_truncated)
         self.assertLessEqual(len(result.output.encode("utf-8")), MAX_TEST_OUTPUT_BYTES + 128)
+
+    def test_incomplete_discovery_blocks_execution(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self._project_with_test(root, "import unittest\\n")
+            (root / "large.py").write_bytes(b"x" * 1_000_001)
+            with self.assertRaisesRegex(ValueError, "discovery was incomplete"):
+                run_python_tests(root, approve_execution=True)
+
+    def test_invalid_timeout_is_rejected_before_execution(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self._project_with_test(root, "import unittest\\n")
+            with self.assertRaisesRegex(ValueError, "timeout_seconds"):
+                run_python_tests(root, approve_execution=True, timeout_seconds=0)
 
     def test_multiple_suites_require_a_test_id(self):
         with tempfile.TemporaryDirectory() as temp:

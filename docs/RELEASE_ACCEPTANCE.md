@@ -52,6 +52,10 @@ aegisforge repair ./project --recover
 
 The recovery path must preserve unrelated concurrent edits and refuse ambiguous or corrupted journals/backups rather than guessing.
 
+## Python project graph
+
+Run the structural mapper and verify the JSON report includes `dependencies`, `cross_file_calls`, and `circular_dependencies` in addition to module metadata. Confirm possible-submodule edges are labelled as possible, ambiguous package attributes are not silently resolved, and cycles retain source-line provenance. The browser workbench must render these graph fields as text and must not interpret project-controlled names as HTML.
+
 ## Engineering discovery and test execution
 
 Verify deterministic planning without executing project content:

@@ -247,6 +247,40 @@ def _run_map(args: argparse.Namespace) -> int:
                 lines.append(f"  {symbol.kind.upper()} {symbol.qualified_name} [lines {symbol.line}-{symbol.end_line}]{params}")
             for call in module.calls:
                 lines.append(f"  CALL {call.caller} -> {call.callee} [line {call.line}]")
+        if project_map.dependencies:
+            lines.extend(["", "INTERNAL DEPENDENCIES"])
+            for dependency in project_map.dependencies:
+                relation = " (possible submodule)" if dependency.resolution == "possible_submodule" else ""
+                imported = f" [{dependency.import_kind} {dependency.imported_name}]" if dependency.imported_name else " [import]"
+                lines.append(
+                    f"  DEPENDENCY {dependency.source_module} -> {dependency.target_module}"
+                    f" [line {dependency.line}]{imported}{relation}"
+                )
+        if project_map.cross_file_calls:
+            lines.extend(["", "CROSS-FILE CALLS"])
+            for call in project_map.cross_file_calls:
+                resolution = f" ({call.resolution})" if call.resolution != "direct" else ""
+                lines.append(
+                    f"  CROSS-FILE {call.source_module}.{call.caller} -> "
+                    f"{call.target_module}.{call.target_symbol}"
+                    f" [line {call.line}]{resolution}"
+                )
+        if project_map.circular_dependencies:
+            lines.extend(["", "CIRCULAR IMPORT GROUPS"])
+            for group in project_map.circular_dependencies:
+                details = f"edges={group.edge_count}"
+                if group.possible_edges:
+                    details += f", possible={group.possible_edges}"
+                lines.append(
+                    f"  CYCLE [{group.resolution}] {', '.join(group.modules)} [{details}]"
+                )
+                for edge in group.edges:
+                    target = f"{edge.target_module}"
+                    imported = f" {edge.imported_name}" if edge.imported_name else ""
+                    lines.append(
+                        f"    {edge.source_module} -> {target} [line {edge.line}, "
+                        f"{edge.import_kind}{imported}, {edge.resolution}]"
+                    )
         if project_map.warnings:
             lines.extend(["", "WARNINGS:"] + [f"  {warning}" for warning in project_map.warnings])
         report = "\n".join(lines) + "\n"

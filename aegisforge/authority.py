@@ -204,11 +204,13 @@ class _AuditTrail:
             with os.fdopen(descriptor, "rb") as handle:
                 descriptor = None
                 metadata = os.fstat(handle.fileno())
-                _validate_audit_file_metadata(metadata)
+                if not stat.S_ISREG(metadata.st_mode):
+                    raise AuditLogIntegrityError("audit log must be a regular file")
                 if metadata.st_size > MAX_AUDIT_LOG_BYTES:
                     raise AuditLogIntegrityError(
                         f"audit log exceeds the {MAX_AUDIT_LOG_BYTES}-byte safety limit"
                     )
+                _validate_audit_file_metadata(metadata)
                 # Bound the actual read as well as checking metadata. The file may
                 # grow after fstat(), so never call an unbounded read_text()/read().
                 raw_bytes = handle.read(MAX_AUDIT_LOG_BYTES + 1)

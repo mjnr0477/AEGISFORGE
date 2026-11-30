@@ -6,6 +6,7 @@ import difflib
 import os
 import re
 import shutil
+import stat
 import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -181,21 +182,29 @@ def apply_repairs(
     if backup_dir is None:
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         backup_base = root / ".aegisforge" / "backups"
-        for component in (root / ".aegisforge", backup_base):
-            if component.is_symlink():
-                raise RuntimeError(f"Refusing backup directory symlink outside or within target: {component}")
-        backup_root = backup_base / stamp
+        backup_root = _reject_backup_symlink_components(backup_base / stamp)
         try:
             backup_root.resolve(strict=False).relative_to(root)
         except ValueError as exc:
             raise RuntimeError(f"Refusing backup directory outside target root: {backup_root}") from exc
     else:
-        backup_root = Path(backup_dir).expanduser().resolve()
+        backup_root = _reject_backup_symlink_components(Path(backup_dir))
 
+    # Validate every parent and destination before copying. In particular, a
+    # caller-supplied backup folder may contain nested symlinks even when its
+    # top-level directory is safe.
     backups: list[Path] = []
     for path, proposal in validated:
         backup = backup_root.joinpath(*PurePosixPath(proposal.path).parts)
+        _reject_backup_symlink_components(backup.parent)
+        if backup.is_symlink():
+            raise RuntimeError(f"backup directory destination is a symlink: {backup}")
+        if backup.exists():
+            raise RuntimeError(f"backup destination already exists; refusing to overwrite: {backup}")
         backup.parent.mkdir(parents=True, exist_ok=True)
+        _reject_backup_symlink_components(backup.parent)
+        if backup.is_symlink() or backup.exists():
+            raise RuntimeError(f"backup destination changed during creation: {backup}")
         shutil.copy2(path, backup)
         backups.append(backup)
 

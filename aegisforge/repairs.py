@@ -687,6 +687,186 @@ def recover_repairs(target: str | Path) -> list[dict[str, Any]]:
         os.close(root_fd)
 
 
+
+def _acquire_existing_repair_lock(root_fd: int) -> int | None:
+    """Take a shared lock without creating or changing any project files."""
+    if fcntl is None:
+        raise RuntimeError("safe repair locking is unavailable on this platform")
+    try:
+        aegis_fd = _open_relative_directory(root_fd, (".aegisforge",))
+    except FileNotFoundError:
+        return None
+    try:
+        flags = (
+            os.O_RDONLY
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_NONBLOCK", 0)
+            | getattr(os, "O_CLOEXEC", 0)
+        )
+        try:
+            lock_fd = os.open("repair.lock", flags, dir_fd=aegis_fd)
+        except FileNotFoundError:
+            return None
+        try:
+            info = os.fstat(lock_fd)
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or info.st_nlink != 1
+                or (hasattr(os, "getuid") and info.st_uid != os.getuid())
+                or (stat.S_IMODE(info.st_mode) & 0o077)
+            ):
+                raise RuntimeError(
+                    "repair lock must be a private, single-link regular file owned by this user"
+                )
+            fcntl.flock(lock_fd, fcntl.LOCK_SH)
+            return lock_fd
+        except Exception:
+            os.close(lock_fd)
+            raise
+    finally:
+        os.close(aegis_fd)
+
+
+def inspect_repair_recovery(target: str | Path) -> list[dict[str, Any]]:
+    """Preview interrupted-repair recovery without changing project files.
+
+    The preview shares the project repair lock with other readers and blocks
+    concurrent apply/recovery operations while it checks journals, targets, and
+    backup digests. It never creates a lock, removes a journal, or restores a file.
+    """
+    root = Path(target).expanduser().resolve()
+    if not root.is_dir():
+        raise NotADirectoryError(f"Target must be a directory: {root}")
+    if not _supports_safe_repair_dir_fd():
+        raise RuntimeError(
+            "safe repair recovery preview requires descriptor-relative filesystem operations on this platform"
+        )
+    root_fd = _open_directory_chain(root)
+    lock_fd: int | None = None
+    transactions_fd: int | None = None
+    reports: list[dict[str, Any]] = []
+    try:
+        lock_fd = _acquire_existing_repair_lock(root_fd)
+        try:
+            transactions_fd = _open_relative_directory(
+                root_fd, (".aegisforge", "transactions")
+            )
+        except FileNotFoundError:
+            return []
+        filenames = sorted(os.listdir(transactions_fd))
+        if filenames and lock_fd is None:
+            raise RuntimeError(
+                "cannot safely preview repair journals without the existing project repair lock"
+            )
+        for filename in filenames:
+            if not filename.endswith(".json"):
+                continue
+            if not re.fullmatch(r"[0-9a-f]{32}\\.json", filename):
+                raise RuntimeError(f"unrecognized repair transaction journal name: {filename}")
+            transaction_id = filename[:-5]
+            raw, _journal_info = _read_regular_file_at(
+                transactions_fd, filename, MAX_REPAIR_JOURNAL_BYTES
+            )
+            try:
+                journal = json.loads(raw.decode("utf-8"))
+            except (UnicodeError, json.JSONDecodeError, RecursionError) as exc:
+                raise RuntimeError(
+                    f"invalid repair transaction journal: {filename}"
+                ) from exc
+            backup_parts, entries, phase = _validate_journal(journal, transaction_id)
+            if phase == "committed":
+                reports.append({
+                    "transaction_id": transaction_id,
+                    "status": "committed",
+                    "would_cleanup": True,
+                    "would_restore": [],
+                    "unchanged": [],
+                    "conflicts": [],
+                    "conflict_reasons": {},
+                })
+                continue
+
+            would_restore: list[str] = []
+            unchanged: list[str] = []
+            conflicts: list[str] = []
+            conflict_reasons: dict[str, str] = {}
+            backup_fd: int | None = None
+            try:
+                backup_fd = _open_relative_directory(root_fd, backup_parts)
+            except (OSError, RuntimeError, ValueError) as exc:
+                for entry in entries:
+                    conflicts.append(entry["path"])
+                    conflict_reasons[entry["path"]] = (
+                        f"backup directory unavailable ({type(exc).__name__})"
+                    )
+
+            if backup_fd is not None:
+                try:
+                    for entry in entries:
+                        relative = PurePosixPath(entry["path"])
+                        target_fd: int | None = None
+                        backup_parent_fd: int | None = None
+                        try:
+                            target_fd = _open_relative_directory(
+                                root_fd, tuple(relative.parts[:-1])
+                            )
+                            current_bytes, _current_info = _read_regular_file_at(
+                                target_fd, relative.parts[-1]
+                            )
+                            current_hash = _sha256(current_bytes)
+                            if current_hash == entry["original_sha256"]:
+                                unchanged.append(entry["path"])
+                                continue
+                            if current_hash != entry["replacement_sha256"]:
+                                conflicts.append(entry["path"])
+                                conflict_reasons[entry["path"]] = (
+                                    "current file matches neither original nor replacement digest"
+                                )
+                                continue
+                            backup_parent_fd = _open_relative_directory(
+                                backup_fd, tuple(relative.parts[:-1])
+                            )
+                            original_bytes, _backup_info = _read_regular_file_at(
+                                backup_parent_fd, relative.parts[-1]
+                            )
+                            if _sha256(original_bytes) != entry["original_sha256"]:
+                                conflicts.append(entry["path"])
+                                conflict_reasons[entry["path"]] = (
+                                    "recovery backup digest does not match the journal"
+                                )
+                                continue
+                            would_restore.append(entry["path"])
+                        except (OSError, RuntimeError, ValueError) as exc:
+                            conflicts.append(entry["path"])
+                            conflict_reasons[entry["path"]] = (
+                                f"target or backup cannot be safely inspected ({type(exc).__name__})"
+                            )
+                        finally:
+                            if backup_parent_fd is not None:
+                                os.close(backup_parent_fd)
+                            if target_fd is not None:
+                                os.close(target_fd)
+                finally:
+                    os.close(backup_fd)
+
+            reports.append({
+                "transaction_id": transaction_id,
+                "status": "pending",
+                "would_cleanup": not conflicts,
+                "would_restore": would_restore,
+                "unchanged": unchanged,
+                "conflicts": conflicts,
+                "conflict_reasons": conflict_reasons,
+            })
+        return reports
+    finally:
+        if lock_fd is not None:
+            fcntl.flock(lock_fd, fcntl.LOCK_UN)
+            os.close(lock_fd)
+        if transactions_fd is not None:
+            os.close(transactions_fd)
+        os.close(root_fd)
+
 def apply_repairs(
     target: str | Path,
     proposals: list[RepairProposal],

@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.5.0 — scoped authority kernel
+- Added a read-only `aegisforge doctor` command and cross-component smoke checks for installation, browser assets, tool registration, default-deny authority, scanning, and project mapping.
 - Added `repair --recover --dry-run` to inspect pending transactions and verify backup digests under a shared project lock without restoring files or deleting journals.
 - Added a read-only `authority audit` CLI command that verifies the saved hash chain and exposes unresolved execution starts without retrying them.
 

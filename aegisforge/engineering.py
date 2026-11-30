@@ -428,6 +428,11 @@ def run_python_tests(
     except subprocess.TimeoutExpired:
         _kill_process_tree(process)
         return_code = process.wait(timeout=5)
+    # A test may return while leaving child processes behind. On POSIX all
+    # descendants inherit this isolated process group, so clean it up even
+    # after a successful parent exit.
+    if os.name == "posix":
+        _kill_process_tree(process)
     reader.join(timeout=2)
     try:
         process.stdout.close()
@@ -435,16 +440,18 @@ def run_python_tests(
         pass
     duration = max(0.0, time.monotonic() - monotonic_start)
     finished = datetime.now(timezone.utc)
+    rendered_output = bytes(output).decode("utf-8", errors="replace")
     if timed_out:
         status = "timed_out"
     elif output_limit_reached.is_set():
         status = "output_limit"
+    elif re.search(r"^Ran 0 tests?\\b", rendered_output, re.MULTILINE):
+        status = "no_tests"
     elif return_code == 0:
         status = "passed"
     else:
         status = "failed"
 
-    rendered_output = bytes(output).decode("utf-8", errors="replace")
     if output_limit_reached.is_set():
         rendered_output += "\n[output limit reached; process terminated]\n"
     elif timed_out:

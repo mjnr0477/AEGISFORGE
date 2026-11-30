@@ -11,7 +11,7 @@ from .baselines import compare_with_baseline, create_baseline, load_baseline
 from .models import SEVERITY_ORDER
 from .project_map import build_project_map
 from .reporters import to_json, to_markdown, to_sarif, to_text
-from .repairs import apply_repairs, propose_repairs, recover_repairs
+from .repairs import apply_repairs, inspect_repair_recovery, propose_repairs, recover_repairs
 from .rules import RULES
 from .scanner import scan_directory
 from .webserver import serve
@@ -36,7 +36,7 @@ def build_parser() -> argparse.ArgumentParser:
     repair.add_argument("target", help="Project directory you own or are authorized to modify")
     repair.add_argument("--apply", action="store_true", help="Apply supported changes after creating backups")
     repair.add_argument("--backup-dir", help="Optional directory for original-file backups")
-    repair.add_argument("--recover", action="store_true", help="Recover interrupted repair transactions without overwriting conflicting external changes")
+    repair.add_argument("--recover", action="store_true", help="Recover interrupted repair transactions without overwriting conflicting external changes")\n    repair.add_argument("--dry-run", action="store_true", help="Preview --recover without changing files or journals")
 
     server = commands.add_parser("serve", help="Open the local browser security workbench")
     server.add_argument("--host", choices=("127.0.0.1", "::1"), default="127.0.0.1")
@@ -143,24 +143,50 @@ def _run_repair(args: argparse.Namespace) -> int:
     if args.recover:
         if args.apply:
             raise ValueError("--recover and --apply cannot be used together")
-        reports = recover_repairs(args.target)
+        reports = (
+            inspect_repair_recovery(args.target)
+            if args.dry_run else recover_repairs(args.target)
+        )
         if not reports:
             print("No interrupted repair transactions were found.")
+            if args.dry_run:
+                print("Dry run only; no files or journals were changed.")
             return 0
         conflicts_found = False
         for report in reports:
             print(f"Repair transaction {report['transaction_id']}:")
-            print(f"  Restored: {len(report['restored'])}")
-            print(f"  Already original: {len(report['unchanged'])}")
+            if report["status"] == "committed":
+                if args.dry_run:
+                    print("  Action: would remove committed journal (no rollback)")
+                else:
+                    print("  Status: committed journal cleaned")
+                continue
+            if args.dry_run:
+                print(f"  Would restore: {len(report['would_restore'])}")
+                print(f"  Already original: {len(report['unchanged'])}")
+            else:
+                print(f"  Restored: {len(report['restored'])}")
+                print(f"  Already original: {len(report['unchanged'])}")
             print(f"  Conflicts: {len(report['conflicts'])}")
             for path in report["conflicts"]:
-                print(f"    CONFLICT — {path}")
+                reason = report.get("conflict_reasons", {}).get(path)
+                suffix = f" — {reason}" if reason else ""
+                print(f"    CONFLICT — {path}{suffix}")
             conflicts_found = conflicts_found or bool(report["conflicts"])
+        if args.dry_run:
+            print("Dry run only; no files or journals were changed.")
+            if conflicts_found:
+                print("Resolve the reported conflicts before running recovery.")
+                return 2
+            print("Recovery preview is clean; rerun without --dry-run to apply it.")
+            return 0
         if conflicts_found:
             print("Conflicting files were left untouched; journals were retained for manual reconciliation.")
             return 2
         print("Interrupted repair transactions recovered.")
         return 0
+    if args.dry_run:
+        raise ValueError("--dry-run is only valid with --recover")
     proposals = propose_repairs(args.target)
     if not proposals:
         print("No supported conservative repairs were found.")

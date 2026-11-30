@@ -2,6 +2,8 @@
 
 ## 0.5.0 — scoped authority kernel
 - Added bounded local project discovery and deterministic dependency-ordered engineering plans.
+- Extended the Python project map with internal import/dependency edges, conservative cross-file call candidates, and strongly connected circular-import groups with source-line provenance.
+- Added browser and CLI rendering for dependency edges, cross-file calls, and direct/possible import-cycle groups; ambiguous package attributes and dynamic dispatch remain explicitly unresolved.
 - Added preview-first Python unittest discovery and explicitly approved test execution with bounded output, timeouts, and POSIX process-group cleanup; test execution remains unsandboxed and runs with the current user's permissions.
 - Registered discovery and planning as read-only project-scoped tools and test execution as a mutating `project.test.execute` capability requiring an exact-scope grant and one-time approval.
 - Persistent authority ledgers now reject hard-linked, foreign-owned, or group/world-accessible files on both read and append.

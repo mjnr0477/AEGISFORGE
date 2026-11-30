@@ -9,7 +9,7 @@ The repository includes static analyzers, a bounded scanner, a read-only Python 
 ### Included checks
 
 - Python dynamic code evaluation, shell-enabled subprocess calls, disabled TLS verification, unsafe pickle/YAML deserialization, formatted SQL, weak hash functions, and ordinary webhook-signature comparisons.
-- Intra-function flows from common request/input sources through simple local assignments into dynamic evaluation, shell-enabled subprocess calls, and SQL query text.
+- Local and bounded interprocedural flows from common request/input sources through local assignments and unambiguous synchronous module-level helper calls into dynamic evaluation, shell-enabled subprocess calls, and SQL query text.
 - Credential-like literals and private-key markers, with evidence redaction.
 - Debug configuration, wildcard CORS combined with credentials, JavaScript dynamic evaluation and innerHTML assignments.
 - Container privileged mode, privilege escalation, hostPath mounts, Docker root user, and public SSH/RDP ingress in AWS security-group Terraform resources.

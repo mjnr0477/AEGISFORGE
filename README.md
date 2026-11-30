@@ -30,7 +30,7 @@ aegisforge scan ./path-to-your-project --format json --output report.json
 aegisforge scan ./path-to-your-project --format sarif --output report.sarif
 ~~~
 
-### Check the installation
+### Verify installation and integration
 
 Run the read-only health check after installation:
 

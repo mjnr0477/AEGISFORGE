@@ -30,10 +30,7 @@ MANIFEST_NAMES = {
     "build.gradle.kts", "composer.json", "Gemfile", "Dockerfile",
     "Containerfile", "Makefile", "CMakeLists.txt",
 }
-PYTHON_TEST_DIRS = {"test", "tests"}
-
-
-@dataclass(frozen=True, slots=True)
+\n\n@dataclass(frozen=True, slots=True)
 class TestCommand:
     test_id: str
     runner: str
@@ -165,10 +162,9 @@ def _manifest_is_regular(root: Path, name: str) -> bool:
 
 
 def _test_root_for(relative: str) -> str:
-    parts = Path(relative).parts
-    for index, part in enumerate(parts[:-1]):
-        if part.lower() in PYTHON_TEST_DIRS:
-            return Path(*parts[:index + 1]).as_posix()
+    # Discover each containing directory independently. unittest only recurses
+    # into importable packages; using the file's parent also supports nested
+    # test folders that intentionally omit __init__.py.
     parent = Path(relative).parent.as_posix()
     return parent if parent != "." else "."
 

@@ -562,6 +562,7 @@ def recover_repairs(target: str | Path) -> list[dict[str, Any]]:
         )
     root_fd = _open_directory_chain(root)
     transactions_fd: int | None = None
+    lock_fd: int | None = None
     reports: list[dict[str, Any]] = []
     try:
         try:
@@ -570,6 +571,7 @@ def recover_repairs(target: str | Path) -> list[dict[str, Any]]:
             )
         except FileNotFoundError:
             return []
+        lock_fd = _acquire_repair_lock(root_fd)
         for filename in sorted(os.listdir(transactions_fd)):
             if not filename.endswith(".json"):
                 continue
@@ -666,6 +668,8 @@ def recover_repairs(target: str | Path) -> list[dict[str, Any]]:
                     _cleanup_recovery_backup(root_fd, transaction_id)
         return reports
     finally:
+        if lock_fd is not None:
+            _release_repair_lock(lock_fd)
         if transactions_fd is not None:
             os.close(transactions_fd)
         os.close(root_fd)
@@ -699,6 +703,7 @@ def apply_repairs(
     journal_name = f"{transaction_id}.json"
     root_fd = _open_directory_chain(root)
     transactions_fd: int | None = None
+    lock_fd: int | None = None
     backup_fd: int | None = None
     recovery_fd: int | None = None
     recovery_parent_fd: int | None = None
@@ -819,6 +824,7 @@ def apply_repairs(
                     os.close(user_destination_fd)
             backups.append(backup_root.joinpath(*relative.parts))
 
+        lock_fd = _acquire_repair_lock(root_fd)
         transactions_fd = _open_relative_directory(
             root_fd, (".aegisforge", "transactions"), create=True
         )
@@ -961,6 +967,8 @@ def apply_repairs(
                 pass
         raise
     finally:
+        if lock_fd is not None:
+            _release_repair_lock(lock_fd)
         if recovery_fd is not None and recovery_fd is not backup_fd:
             os.close(recovery_fd)
         if backup_fd is not None:

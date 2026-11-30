@@ -248,6 +248,40 @@ class RepairTests(unittest.TestCase):
                 apply_repairs(root,[proposal])
             self.assertEqual(source.read_text(encoding="utf-8"),original)
 
+    def test_repair_lock_serializes_project_mutations(self):
+        from aegisforge import repairs
+        if repairs.fcntl is None:
+            self.skipTest("flock is unavailable on this platform")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            root_fd = repairs._open_directory_chain(root)
+            lock_fd = repairs._acquire_repair_lock(root_fd)
+            aegis_fd = repairs._open_relative_directory(root_fd, (".aegisforge",))
+            second_fd = None
+            try:
+                second_fd = os.open(
+                    "repair.lock",
+                    os.O_RDWR | getattr(os, "O_NOFOLLOW", 0),
+                    dir_fd=aegis_fd,
+                )
+                with self.assertRaises(BlockingIOError):
+                    repairs.fcntl.flock(
+                        second_fd, repairs.fcntl.LOCK_EX | repairs.fcntl.LOCK_NB
+                    )
+                repairs._release_repair_lock(lock_fd)
+                lock_fd = None
+                repairs.fcntl.flock(
+                    second_fd, repairs.fcntl.LOCK_EX | repairs.fcntl.LOCK_NB
+                )
+                repairs.fcntl.flock(second_fd, repairs.fcntl.LOCK_UN)
+            finally:
+                if lock_fd is not None:
+                    repairs._release_repair_lock(lock_fd)
+                if second_fd is not None:
+                    os.close(second_fd)
+                os.close(aegis_fd)
+                os.close(root_fd)
+
     def test_successful_repair_removes_transaction_journal(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

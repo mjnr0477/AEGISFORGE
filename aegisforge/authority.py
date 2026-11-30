@@ -159,6 +159,18 @@ def _unique_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
+def _validate_audit_file_metadata(metadata: os.stat_result) -> None:
+    """Require audit records to stay private and detached from unrelated files."""
+    if not stat.S_ISREG(metadata.st_mode):
+        raise AuditLogIntegrityError("audit log must be a regular file")
+    if getattr(metadata, "st_nlink", 1) != 1:
+        raise AuditLogIntegrityError("audit log must have exactly one hard link")
+    if hasattr(os, "getuid") and getattr(metadata, "st_uid", os.getuid()) != os.getuid():
+        raise AuditLogIntegrityError("audit log must be owned by the current user")
+    if stat.S_IMODE(metadata.st_mode) & 0o077:
+        raise AuditLogIntegrityError("audit log permissions must be private (owner only)")
+
+
 class _AuditTrail:
     """Sequential JSONL hash chain; detects edits/reordering, not privileged truncation."""
 
@@ -198,6 +210,7 @@ class _AuditTrail:
                     raise AuditLogIntegrityError(
                         f"audit log exceeds the {MAX_AUDIT_LOG_BYTES}-byte safety limit"
                     )
+                _validate_audit_file_metadata(metadata)
                 # Bound the actual read as well as checking metadata. The file may
                 # grow after fstat(), so never call an unbounded read_text()/read().
                 raw_bytes = handle.read(MAX_AUDIT_LOG_BYTES + 1)
@@ -275,8 +288,7 @@ class _AuditTrail:
                     with os.fdopen(descriptor, "ab") as handle:
                         descriptor = None
                         metadata = os.fstat(handle.fileno())
-                        if not stat.S_ISREG(metadata.st_mode):
-                            raise AuditLogIntegrityError("audit log must be a regular file")
+                        _validate_audit_file_metadata(metadata)
                         if metadata.st_size + len(line) > MAX_AUDIT_LOG_BYTES:
                             raise AuditLogIntegrityError(
                                 f"audit log append would exceed the {MAX_AUDIT_LOG_BYTES}-byte safety limit"

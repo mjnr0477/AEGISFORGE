@@ -347,7 +347,7 @@ def _sha256(data: bytes) -> str:
 
 def _write_json_file_at(parent_fd: int, name: str, payload: dict[str, Any]) -> None:
     """Persist a bounded transaction manifest using an exclusive temp + rename."""
-    raw = (json.dumps(payload, sort_keys=True, separators=(",", ":")) + "\\n").encode("utf-8")
+    raw = (json.dumps(payload, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
     if len(raw) > MAX_REPAIR_JOURNAL_BYTES:
         raise ValueError("repair transaction journal exceeds the size limit")
     flags = (
@@ -486,7 +486,7 @@ def recover_repairs(target: str | Path) -> list[dict[str, Any]]:
         for filename in sorted(os.listdir(transactions_fd)):
             if not filename.endswith(".json"):
                 continue
-            if not re.fullmatch(r"[0-9a-f]{32}\\.json", filename):
+            if not re.fullmatch(r"[0-9a-f]{32}\.json", filename):
                 raise RuntimeError(f"unrecognized repair transaction journal name: {filename}")
             transaction_id = filename[:-5]
             raw, _journal_info = _read_regular_file_at(

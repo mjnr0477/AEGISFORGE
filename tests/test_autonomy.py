@@ -33,7 +33,8 @@ class ToolRegistryTests(unittest.TestCase):
                 "from pathlib import Path\n"
                 "class ProjectTest(unittest.TestCase):\n"
                 "    def test_writes_marker(self):\n"
-                f"        Path({str(marker)!r}).write_text('approved')\n",
+                f"        marker = Path({str(marker)!r})\n"
+                "        marker.write_text(str(int(marker.read_text()) + 1) if marker.exists() else '1')\n",
                 encoding="utf-8",
             )
             resource = f"project:{root.resolve().as_posix()}"
@@ -91,6 +92,15 @@ class ToolRegistryTests(unittest.TestCase):
             )
             self.assertEqual(result.status, "passed")
             self.assertTrue(marker.exists())
+            self.assertEqual(marker.read_text(encoding="utf-8"), "1")
+            with self.assertRaises(ToolApprovalRequired):
+                registry.call_authorized(
+                    "run_python_tests", root,
+                    authority=authority,
+                    subject="operator",
+                    approval_token=token,
+                )
+            self.assertEqual(marker.read_text(encoding="utf-8"), "1")
 
     def test_legacy_call_never_authorizes_mutating_tools(self):
         calls = []

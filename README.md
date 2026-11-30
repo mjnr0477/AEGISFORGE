@@ -23,11 +23,23 @@ Python 3.10 or newer is required. Runtime scanning and the local workbench use t
 ~~~bash
 python -m pip install .
 aegisforge --version
+aegisforge doctor
 aegisforge rules
 aegisforge scan ./path-to-your-project
 aegisforge scan ./path-to-your-project --format json --output report.json
 aegisforge scan ./path-to-your-project --format sarif --output report.sarif
 ~~~
+
+### Check the installation
+
+Run the read-only health check after installation:
+
+~~~bash
+aegisforge doctor
+aegisforge doctor --format json
+~~~
+
+The doctor checks the Python runtime, packaged browser assets, explicit local tool registry, default-deny authority behavior, and the scanner-to-project-map pipeline using a disposable temporary project. It does not modify the project you are working on, execute scanned code, or contact a network service. A successful check exits with code 0; a failed check exits with code 2 and identifies the failing subsystem.
 
 ### Understand a Python project
 

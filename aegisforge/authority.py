@@ -24,6 +24,8 @@ ZERO_HASH = "0" * 64
 MAX_APPROVAL_TTL_SECONDS = 900
 MAX_OUTSTANDING_APPROVALS = 4096
 MAX_AUDIT_LOG_BYTES = 16 * 1024 * 1024
+MAX_POLICY_FILE_BYTES = 1024 * 1024
+MAX_POLICY_GRANTS = 4096
 
 
 class AuthorityError(RuntimeError):
@@ -93,6 +95,49 @@ def _validate_label(value: str, name: str, maximum: int) -> None:
         raise ValueError(f"{name} must be a non-empty string of at most {maximum} characters")
     if any(ord(char) < 32 or ord(char) == 127 for char in value):
         raise ValueError(f"{name} must not contain control characters")
+
+
+def _read_bounded_regular_file(path: Path, max_bytes: int) -> bytes:
+    """Read a bounded regular file without blocking on FIFOs or following a final symlink."""
+    try:
+        before = path.lstat()
+    except OSError:
+        raise
+    if not stat.S_ISREG(before.st_mode):
+        raise AuthorityError("policy file must be a regular file")
+
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    descriptor = os.open(path, flags)
+    try:
+        opened = os.fstat(descriptor)
+        if (
+            not stat.S_ISREG(opened.st_mode)
+            or (before.st_dev, before.st_ino) != (opened.st_dev, opened.st_ino)
+        ):
+            raise AuthorityError("policy file changed while opening or is not a regular file")
+        if opened.st_size > max_bytes:
+            raise AuthorityError(f"policy file exceeds {max_bytes}-byte safety limit")
+
+        chunks: list[bytes] = []
+        remaining = max_bytes + 1
+        while remaining:
+            block = os.read(descriptor, min(65536, remaining))
+            if not block:
+                break
+            chunks.append(block)
+            remaining -= len(block)
+        raw = b"".join(chunks)
+        if len(raw) > max_bytes:
+            raise AuthorityError(f"policy file exceeds {max_bytes}-byte safety limit")
+
+        after = os.fstat(descriptor)
+        before_state = (opened.st_dev, opened.st_ino, opened.st_size, opened.st_mtime_ns, opened.st_ctime_ns)
+        after_state = (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)
+        if before_state != after_state or len(raw) != after.st_size:
+            raise AuthorityError("policy file changed while being read")
+        return raw
+    finally:
+        os.close(descriptor)
 
 
 def _require_aware(value: datetime, name: str) -> None:
@@ -306,17 +351,25 @@ class AuthorityKernel:
     ) -> "AuthorityKernel":
         capability_specs = tuple(capabilities)
         path = Path(policy_path).expanduser()
-        if path.is_symlink():
-            raise AuthorityError("policy file must not be a symbolic link")
         try:
-            payload = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            raw = _read_bounded_regular_file(path, MAX_POLICY_FILE_BYTES)
+            payload = json.loads(
+                raw.decode("utf-8"),
+                object_pairs_hook=_unique_json_object,
+            )
+        except AuthorityError:
+            raise
+        except (OSError, UnicodeError, ValueError) as exc:
             raise AuthorityError(f"cannot read policy file: {exc}") from exc
         if (not isinstance(payload, dict) or set(payload) != {"version", "grants"}
                 or type(payload["version"]) is not int or payload["version"] != 1):
             raise AuthorityError("policy must contain only version=1 and grants")
         if not isinstance(payload["grants"], list):
             raise AuthorityError("policy grants must be a list")
+        if len(payload["grants"]) > MAX_POLICY_GRANTS:
+            raise AuthorityError(
+                f"policy grants exceed the maximum of {MAX_POLICY_GRANTS} grants"
+            )
         capability_names = {spec.name for spec in capability_specs}
         grants: list[Grant] = []
         for index, item in enumerate(payload["grants"]):

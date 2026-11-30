@@ -566,12 +566,18 @@ def recover_repairs(target: str | Path) -> list[dict[str, Any]]:
     reports: list[dict[str, Any]] = []
     try:
         try:
+            aegis_fd = _open_relative_directory(root_fd, (".aegisforge",))
+        except FileNotFoundError:
+            return []
+        else:
+            os.close(aegis_fd)
+        lock_fd = _acquire_repair_lock(root_fd)
+        try:
             transactions_fd = _open_relative_directory(
                 root_fd, (".aegisforge", "transactions")
             )
         except FileNotFoundError:
             return []
-        lock_fd = _acquire_repair_lock(root_fd)
         for filename in sorted(os.listdir(transactions_fd)):
             if not filename.endswith(".json"):
                 continue

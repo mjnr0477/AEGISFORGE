@@ -104,6 +104,16 @@ def _utc_iso(value: datetime) -> str:
     return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def _unique_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Reject ambiguous duplicate keys in every JSON object, including nested events."""
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON object key: {key}")
+        result[key] = value
+    return result
+
+
 class _AuditTrail:
     """Sequential JSONL hash chain; detects edits/reordering, not privileged truncation."""
 
@@ -164,7 +174,7 @@ class _AuditTrail:
         verified: list[dict[str, object]] = []
         for expected_sequence, line in enumerate(raw_lines, start=1):
             try:
-                item = json.loads(line)
+                item = json.loads(line, object_pairs_hook=_unique_json_object)
                 if not isinstance(item, dict) or set(item) != {
                     "sequence", "timestamp", "previous_hash", "event", "hash"
                 }:

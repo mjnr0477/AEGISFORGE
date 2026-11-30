@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.5.0 — scoped authority kernel
+- Persistent authority ledgers now reject hard-linked, foreign-owned, or group/world-accessible files on both read and append.
 - Baseline loading and creation now use bounded regular-file reads, duplicate-key rejection, and no-follow atomic writes through pinned directory descriptors.
 - Authority audit-ledger parsing now rejects duplicate JSON keys, including nested event fields, before validating the hash chain.
 - Authority policy loading now rejects duplicate JSON keys, non-regular files, oversized inputs, concurrent read changes, and grant lists above the configured limit.

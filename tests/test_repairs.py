@@ -165,7 +165,7 @@ class RepairTests(unittest.TestCase):
 
             def swap_target_then_rename(src, dst, *, src_dir_fd=None, dst_dir_fd=None):
                 nonlocal injected
-                if not injected:
+                if not injected and dst == "config.env":
                     os.unlink(dst, dir_fd=dst_dir_fd)
                     os.symlink(outside_source, dst, dir_fd=dst_dir_fd)
                     injected = True

@@ -238,6 +238,40 @@ class RepairTests(unittest.TestCase):
             self.assertEqual(source.read_text(encoding="utf-8"),"DEBUG=true\n")
             self.assertEqual(list(Path(outside).iterdir()),[])
 
+    def test_refuses_symlinked_custom_backup_destination(self):
+        with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryDirectory() as outside:
+            root = Path(temp)
+            source = root / "config.env"
+            original = "DEBUG=true\n"
+            source.write_text(original, encoding="utf-8")
+            proposals = propose_repairs(root)
+            backup_dir = root / "custom-backups"
+            backup_dir.mkdir()
+            outside_file = Path(outside) / "captured.env"
+            (backup_dir / "config.env").symlink_to(outside_file)
+            with self.assertRaises((OSError, RuntimeError)):
+                apply_repairs(root, proposals, backup_dir)
+            self.assertEqual(source.read_text(encoding="utf-8"), original)
+            self.assertFalse(outside_file.exists())
+
+    def test_refuses_nested_symlink_inside_custom_backup_tree(self):
+        with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryDirectory() as outside:
+            root = Path(temp)
+            nested = root / "nested"
+            nested.mkdir()
+            source = nested / "config.env"
+            original = "DEBUG=true\n"
+            source.write_text(original, encoding="utf-8")
+            proposals = propose_repairs(root)
+            backup_dir = root / "custom-backups"
+            backup_dir.mkdir()
+            (backup_dir / "nested").symlink_to(Path(outside), target_is_directory=True)
+            with self.assertRaises((OSError, RuntimeError)):
+                apply_repairs(root, proposals, backup_dir)
+            self.assertEqual(source.read_text(encoding="utf-8"), original)
+            self.assertEqual(list(Path(outside).iterdir()), [])
+
+
     def test_rejects_absolute_proposal_path(self):
         from aegisforge.repairs import RepairProposal
         with tempfile.TemporaryDirectory() as temp:

@@ -43,6 +43,11 @@ class ToolRegistryTests(unittest.TestCase):
                 [Grant("operator", "project.test.execute", resource, now + timedelta(minutes=5))],
             )
             registry = create_local_registry()
+            catalog = {item["name"]: item for item in registry.describe()}
+            self.assertFalse(catalog["discover_project"]["mutates"])
+            self.assertFalse(catalog["plan_engineering_work"]["mutates"])
+            self.assertTrue(catalog["run_python_tests"]["mutates"])
+            self.assertEqual(catalog["run_python_tests"]["capability"], "project.test.execute")
 
             with self.assertRaises(ToolApprovalRequired):
                 registry.call_authorized(

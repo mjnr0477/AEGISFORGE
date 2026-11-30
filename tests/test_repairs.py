@@ -242,7 +242,7 @@ class RepairTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryDirectory() as outside:
             root = Path(temp)
             source = root / "config.env"
-            original = "DEBUG=true\\n"
+            original = "DEBUG=true\n"
             source.write_text(original, encoding="utf-8")
             proposals = propose_repairs(root)
             backup_dir = root / "custom-backups"

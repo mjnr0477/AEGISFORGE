@@ -494,6 +494,8 @@ def run_audit_mission(
     ))
     try:
         result.project_map = invoke_tool("map_project", root)
+        circular_groups = result.project_map.summary["circular_dependency_groups"]
+        circular_label = "group" if circular_groups == 1 else "groups"
         result.steps[-1] = MissionStep(
             "map_project",
             "incomplete" if result.project_map.warnings else "completed",
@@ -504,7 +506,7 @@ def run_audit_mission(
                 f"{result.project_map.summary['calls']} call site(s), "
                 f"{result.project_map.summary['dependency_edges']} internal import edge(s), "
                 f"{result.project_map.summary['cross_file_calls']} cross-file call(s), and "
-                f"{result.project_map.summary['circular_dependency_groups']} circular import group(s)."
+                f"{circular_groups} circular import {circular_label}."
             ),
         )
     except (OSError, ValueError, RuntimeError) as exc:

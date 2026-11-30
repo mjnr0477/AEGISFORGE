@@ -2,7 +2,7 @@
 
 **Offline, local-first software security workbench and deterministic engineering runner.** AegisForge reads source code and configuration, reports evidence-backed findings, builds a structural index of Python projects, checks selected local source-to-sink flows, tracks baselines, prepares repairs, and sequences approved tools. It requires no external AI API, telemetry service, or cloud model.
 
-## Current repository build: 0.4.2
+## Current repository build: 0.5.0
 
 The repository includes static analyzers, a bounded scanner, a read-only Python project map, conservative Python data-flow checks, text/Markdown/JSON/SARIF reports, local finding baselines, preview-first repairs, a loopback-only browser workbench, and a permission-gated local mission runner.
 
@@ -34,9 +34,24 @@ aegisforge scan ./path-to-your-project --format sarif --output report.sarif
 ~~~bash
 aegisforge map ./my-project
 aegisforge map ./my-project --format json
+aegisforge plan ./my-project
+aegisforge plan ./my-project --format json
 ~~~
 
 The project map indexes Python modules, imports, classes, functions, and syntactic call sites. It uses the AST without importing or executing project code. If a Python file cannot be parsed, the map records a warning and returns exit code 2 rather than silently treating that file as fully analyzed. This is a structural index, not a complete semantic call graph.
+
+### Engineering plans and guarded test execution
+
+Project discovery inventories supported files, language and manifest markers, likely entrypoints, and recognized Python tests without importing or executing project code. The deterministic engineering plan orders discovery, Python mapping, static security analysis, and repair preview tasks. It marks project-test execution as approval-required.
+
+~~~bash
+aegisforge plan ./my-project
+aegisforge test ./my-project
+aegisforge test ./my-project --run
+aegisforge test ./my-project --run --test-id python-unittest-tests --timeout 120 --format json
+~~~
+
+The test command defaults to preview-only and prints the exact discovered command. The --run flag is the explicit execution approval. Version 0.5.0 executes only discovered Python standard-library unittest suites; other ecosystems are detected as project metadata but their package scripts are not executed. The runner avoids a shell, uses a reduced environment, terminates the process group at timeout, and bounds captured output to 64 KiB. **This is not a sandbox:** an approved test suite runs as the current operating-system user and may read or change files, use available network access, or start subprocesses. Only execute tests from projects you trust.
 
 ### Local data-flow checks
 
@@ -77,7 +92,8 @@ A scan returns exit code 1 when a finding meets the selected --fail-on threshold
 - Malformed Python files are reported as incomplete AST analysis, not silently reported as clean.
 - Symlinks are rejected; individual-file, aggregate-byte, file-count, directory-count and entry-count limits bound scanning.
 - Browser uploads are accepted only by the loopback server and are never forwarded to another service.
-- The local tool registry exposes only explicit built-in tools; mutating calls require explicit approval.
+- The local tool registry exposes only explicit built-in tools; repair writes and project-test execution require explicit approval.
+- Engineering plans and project discovery are read-only; the approved unittest runner is not sandboxed and executes with the current user's permissions.
 - Evidence is redacted before it enters reports.
 - A clean report is not a security certification. Validate findings in context.
 

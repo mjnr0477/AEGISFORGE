@@ -428,6 +428,61 @@ class AuthorityKernelTests(unittest.TestCase):
                     ):
                         self.make_kernel(audit_path=path)
 
+    def test_policy_file_rejects_duplicate_json_object_keys(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "policy.json"
+            path.write_text(
+                '{"version":1,"grants":[{"subject":"guest","subject":"operator",'
+                '"capability":"project.inspect","resource":"project:/repo-a",'
+                '"expires_at":"2026-11-28T11:00:00Z"}]}',
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(AuthorityError, "duplicate JSON object key"):
+                AuthorityKernel.from_policy_file(
+                    self.capabilities, path, clock=self.clock
+                )
+
+    def test_policy_file_size_is_bounded(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "policy.json"
+            path.write_bytes(b"12345")
+            with patch("aegisforge.authority.MAX_POLICY_FILE_BYTES", 4):
+                with self.assertRaisesRegex(AuthorityError, "exceeds 4-byte"):
+                    AuthorityKernel.from_policy_file(
+                        self.capabilities, path, clock=self.clock
+                    )
+
+    def test_policy_file_rejects_non_regular_files_without_blocking(self):
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("named pipes are unavailable")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "policy.pipe"
+            os.mkfifo(path)
+            with self.assertRaisesRegex(AuthorityError, "regular file"):
+                AuthorityKernel.from_policy_file(
+                    self.capabilities, path, clock=self.clock
+                )
+
+    def test_policy_file_limits_grant_count(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "policy.json"
+            expires_at = (self.now + timedelta(hours=1)).isoformat()
+            grant = {
+                "subject": "operator",
+                "capability": "project.inspect",
+                "resource": "project:/repo-a",
+                "expires_at": expires_at,
+            }
+            path.write_text(
+                json.dumps({"version": 1, "grants": [grant, grant]}),
+                encoding="utf-8",
+            )
+            with patch("aegisforge.authority.MAX_POLICY_GRANTS", 1):
+                with self.assertRaisesRegex(AuthorityError, "maximum of 1 grants"):
+                    AuthorityKernel.from_policy_file(
+                        self.capabilities, path, clock=self.clock
+                    )
+
     def test_policy_file_loads_exact_expiring_grants(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "policy.json"

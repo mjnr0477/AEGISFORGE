@@ -196,7 +196,7 @@ class GuardedTestExecutionTests(unittest.TestCase):
     def test_empty_suite_is_not_reported_as_passed(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            self._project_with_test(root, "import unittest\\n")
+            self._project_with_test(root, "import unittest\n")
             result = run_python_tests(root, approve_execution=True)
         self.assertEqual(result.status, "no_tests")
         self.assertIn("Ran 0 tests", result.output)
@@ -212,12 +212,12 @@ class GuardedTestExecutionTests(unittest.TestCase):
             )
             self._project_with_test(
                 root,
-                "import subprocess\\n"
-                "import sys\\n"
-                "import unittest\\n"
-                "class ProjectTest(unittest.TestCase):\\n"
-                "    def test_leaves_child(self):\\n"
-                f"        subprocess.Popen([sys.executable, '-c', {child_code!r}])\\n",
+                "import subprocess\n"
+                "import sys\n"
+                "import unittest\n"
+                "class ProjectTest(unittest.TestCase):\n"
+                "    def test_leaves_child(self):\n"
+                f"        subprocess.Popen([sys.executable, '-c', {child_code!r}])\n",
             )
             result = run_python_tests(root, approve_execution=True)
             time.sleep(1.2)

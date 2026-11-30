@@ -421,7 +421,7 @@ def apply_repairs(
             finally:
                 os.close(backup_parent_fd)
         else:
-            backup_root = Path(backup_dir).expanduser().resolve(strict=False)
+            backup_root = Path(os.path.abspath(Path(backup_dir).expanduser()))
             backup_fd = _open_directory_path(backup_root, create=True)
 
         backups: list[Path] = []

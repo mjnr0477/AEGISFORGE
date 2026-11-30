@@ -350,6 +350,12 @@ class RepairTests(unittest.TestCase):
             self.assertEqual(applied.returncode,0,applied.stderr)
             self.assertEqual(source.read_text(encoding="utf-8"),"DEBUG=false\n")
             self.assertIn("Applied and verified",applied.stdout)
+            recovered=subprocess.run(
+                [sys.executable,"-m","aegisforge","repair",str(root),"--recover"],
+                capture_output=True,text=True,
+            )
+            self.assertEqual(recovered.returncode,0,recovered.stderr)
+            self.assertIn("No interrupted repair transactions",recovered.stdout)
 
 if __name__ == "__main__":
     unittest.main()

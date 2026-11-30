@@ -1,6 +1,8 @@
 import contextlib
 import io
+import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -179,6 +181,37 @@ class GuardedTestExecutionTests(unittest.TestCase):
             self._project_with_test(root, "import unittest\\n")
             with self.assertRaisesRegex(ValueError, "timeout_seconds"):
                 run_python_tests(root, approve_execution=True, timeout_seconds=0)
+
+    def test_empty_suite_is_not_reported_as_passed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self._project_with_test(root, "import unittest\\n")
+            result = run_python_tests(root, approve_execution=True)
+        self.assertEqual(result.status, "no_tests")
+        self.assertIn("Ran 0 tests", result.output)
+
+    @unittest.skipUnless(os.name == "posix", "process-group cleanup is POSIX-specific")
+    def test_runner_terminates_children_after_test_parent_exits(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            marker = root / "orphaned.txt"
+            child_code = (
+                "import time; from pathlib import Path; "
+                f"time.sleep(1.0); Path({str(marker)!r}).write_text('orphaned')"
+            )
+            self._project_with_test(
+                root,
+                "import subprocess\\n"
+                "import sys\\n"
+                "import unittest\\n"
+                "class ProjectTest(unittest.TestCase):\\n"
+                "    def test_leaves_child(self):\\n"
+                f"        subprocess.Popen([sys.executable, '-c', {child_code!r}])\\n",
+            )
+            result = run_python_tests(root, approve_execution=True)
+            time.sleep(1.2)
+            self.assertEqual(result.status, "passed")
+            self.assertFalse(marker.exists())
 
     def test_multiple_suites_require_a_test_id(self):
         with tempfile.TemporaryDirectory() as temp:

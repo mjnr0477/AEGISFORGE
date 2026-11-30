@@ -136,6 +136,38 @@ class RepairTests(unittest.TestCase):
             self.assertEqual(source.read_text(encoding="utf-8"),"DEBUG=true\n")
             self.assertEqual(list(Path(outside).iterdir()),[])
 
+    def test_repair_rejects_custom_backup_root_symlink(self):
+        with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryDirectory() as outside:
+            root = Path(temp)
+            source = root / "config.env"
+            source.write_text("DEBUG=true\n", encoding="utf-8")
+            backup_link = root / "backup-link"
+            try:
+                backup_link.symlink_to(Path(outside), target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("directory symlinks are unavailable on this platform")
+            with self.assertRaisesRegex(RuntimeError, "backup directory symlink"):
+                apply_repairs(root, propose_repairs(root), backup_link)
+            self.assertEqual(source.read_text(encoding="utf-8"), "DEBUG=true\n")
+            self.assertEqual(list(Path(outside).iterdir()), [])
+
+    def test_repair_rejects_source_file_swapped_for_symlink(self):
+        with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryDirectory() as outside:
+            root = Path(temp)
+            source = root / "config.env"
+            source.write_text("DEBUG=true\n", encoding="utf-8")
+            outside_source = Path(outside) / "config.env"
+            outside_source.write_text("KEEP=outside\n", encoding="utf-8")
+            proposals = propose_repairs(root)
+            source.unlink()
+            try:
+                source.symlink_to(outside_source)
+            except (OSError, NotImplementedError):
+                self.skipTest("file symlinks are unavailable on this platform")
+            with self.assertRaises((OSError, RuntimeError)):
+                apply_repairs(root, proposals)
+            self.assertEqual(outside_source.read_text(encoding="utf-8"), "KEEP=outside\n")
+
     def test_rollback_refuses_to_overwrite_concurrent_target_change(self):
         from aegisforge import repairs
         with tempfile.TemporaryDirectory() as temp:

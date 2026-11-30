@@ -40,9 +40,9 @@ class AnalyzerTests(unittest.TestCase):
 
     def test_function_default_uses_outer_import_alias(self):
         source = (
-            "from builtins import eval as run_code\\n"
-            "def endpoint(run_code=run_code(user_input)):\\n"
-            "    return None\\n"
+            "from builtins import eval as run_code\n"
+            "def endpoint(run_code=run_code(user_input)):\n"
+            "    return None\n"
         )
         findings = analyze_python(source, "app.py")
         self.assertIn("AF-PY-001", {item.rule_id for item in findings})

@@ -198,6 +198,47 @@ def endpoint():
         findings=analyze_python_flows(source,"app.py")
         self.assertIn("AF-FLOW-002",{item.rule_id for item in findings})
 
+    def test_tracks_function_local_import_alias_into_shell_sink(self):
+        source = '''
+def endpoint():
+    from os import system as launch
+    command = request.args.get("command")
+    launch(command)
+'''
+        findings = analyze_python_flows(source, "app.py")
+        self.assertIn("AF-FLOW-002", {item.rule_id for item in findings})
+
+    def test_local_assignment_shadows_module_import_alias(self):
+        source = '''
+import subprocess as sp
+def endpoint():
+    sp = safe_callable
+    command = request.args.get("command")
+    sp.run(command, shell=True)
+'''
+        findings = analyze_python_flows(source, "app.py")
+        self.assertNotIn("AF-FLOW-002", {item.rule_id for item in findings})
+
+    def test_function_parameter_shadows_module_import_alias(self):
+        source = '''
+import subprocess as sp
+def endpoint(sp):
+    command = request.args.get("command")
+    sp.run(command, shell=True)
+'''
+        findings = analyze_python_flows(source, "app.py")
+        self.assertNotIn("AF-FLOW-002", {item.rule_id for item in findings})
+
+    def test_module_assignment_shadows_import_alias(self):
+        source = '''
+import subprocess as sp
+sp = safe_callable
+command = request.args.get("command")
+sp.run(command, shell=True)
+'''
+        findings = analyze_python_flows(source, "app.py")
+        self.assertNotIn("AF-FLOW-002", {item.rule_id for item in findings})
+
     def test_function_local_import_alias_does_not_leak_to_sibling_scope(self):
         source = '''
 def run(command):

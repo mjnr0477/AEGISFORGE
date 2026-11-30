@@ -30,7 +30,9 @@ MANIFEST_NAMES = {
     "build.gradle.kts", "composer.json", "Gemfile", "Dockerfile",
     "Containerfile", "Makefile", "CMakeLists.txt",
 }
-\n\n@dataclass(frozen=True, slots=True)
+
+
+@dataclass(frozen=True, slots=True)
 class TestCommand:
     test_id: str
     runner: str

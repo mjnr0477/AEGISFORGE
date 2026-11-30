@@ -120,6 +120,10 @@ A release candidate must satisfy all of the following on the exact final commit:
 
 A successful CI run on an earlier commit does not satisfy the exact-final-commit gate.
 
+## Controlled code-editing acceptance — release blocker
+
+The current core-engine layer discovers projects, builds plans, and runs explicitly approved Python test suites, but it does not yet provide a general controlled code-editing/task-application workflow. Do not declare AEGISFORGE complete until the Builder delivers and the Guardian verifies: in-root canonical text paths; symlink rejection; UTF-8 and size bounds; expected-content SHA-256 preconditions; unique-match validation; bounded diff preview; explicit single-use approval; durable backup/journal; atomic writes; and rollback/recovery. No arbitrary shell execution is required or permitted for this workflow. The edit path must be exposed as a separately authorized mutating capability.
+
 ## Operational deployment gates
 
 - Authenticate the operator and approver in the host application; the Authority Kernel does not authenticate identities. Do not expose approval issuance to untrusted clients.

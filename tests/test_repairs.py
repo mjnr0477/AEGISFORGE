@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from aegisforge.repairs import apply_repairs, propose_repairs
+from aegisforge.repairs import apply_repairs, propose_repairs, recover_repairs
 
 class RepairTests(unittest.TestCase):
     def test_preview_is_read_only_and_proposes_deterministic_repairs(self):
@@ -246,6 +246,97 @@ class RepairTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,"must be relative"):
                 apply_repairs(root,[proposal])
             self.assertEqual(source.read_text(encoding="utf-8"),original)
+
+    def test_successful_repair_removes_transaction_journal(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "config.env"
+            source.write_text("DEBUG=true\\n", encoding="utf-8")
+            backups = apply_repairs(root, propose_repairs(root))
+            transaction_dir = root / ".aegisforge" / "transactions"
+            self.assertEqual(list(transaction_dir.glob("*.json")), [])
+            self.assertEqual(len(backups), 1)
+            self.assertEqual(recover_repairs(root), [])
+
+    def test_recovery_restores_partial_batch_after_rollback_failure(self):
+        from aegisforge import repairs
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            first = root / "a.env"
+            second = root / "b.env"
+            first.write_text("DEBUG=true\\n", encoding="utf-8")
+            second.write_text("DEBUG=true\\n", encoding="utf-8")
+            proposals = propose_repairs(root)
+            real_replace = repairs._atomic_replace_file_at
+            calls = 0
+
+            def simulate_process_failure(parent_fd, name, data, source_info, **kwargs):
+                nonlocal calls
+                calls += 1
+                if calls in {2, 3}:
+                    raise OSError("simulated interruption during batch")
+                return real_replace(parent_fd, name, data, source_info, **kwargs)
+
+            with patch("aegisforge.repairs._atomic_replace_file_at", side_effect=simulate_process_failure):
+                with self.assertRaisesRegex(RuntimeError, "rollback incomplete"):
+                    apply_repairs(root, proposals)
+
+            self.assertEqual(first.read_text(encoding="utf-8"), "DEBUG=false\\n")
+            self.assertEqual(second.read_text(encoding="utf-8"), "DEBUG=true\\n")
+            reports = recover_repairs(root)
+            self.assertEqual(len(reports), 1)
+            self.assertEqual(reports[0]["restored"], ["a.env"])
+            self.assertEqual(reports[0]["unchanged"], ["b.env"])
+            self.assertEqual(reports[0]["conflicts"], [])
+            self.assertEqual(first.read_text(encoding="utf-8"), "DEBUG=true\\n")
+            self.assertEqual(second.read_text(encoding="utf-8"), "DEBUG=true\\n")
+            self.assertEqual(list((root / ".aegisforge" / "transactions").glob("*.json")), [])
+
+    def test_recovery_leaves_concurrently_changed_file_untouched(self):
+        from aegisforge import repairs
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            first = root / "a.env"
+            second = root / "b.env"
+            first.write_text("DEBUG=true\\n", encoding="utf-8")
+            second.write_text("DEBUG=true\\n", encoding="utf-8")
+            proposals = propose_repairs(root)
+            real_replace = repairs._atomic_replace_file_at
+            calls = 0
+
+            def simulate_partial_write(parent_fd, name, data, source_info, **kwargs):
+                nonlocal calls
+                calls += 1
+                if calls in {2, 3}:
+                    raise OSError("simulated interruption during batch")
+                return real_replace(parent_fd, name, data, source_info, **kwargs)
+
+            with patch("aegisforge.repairs._atomic_replace_file_at", side_effect=simulate_partial_write):
+                with self.assertRaisesRegex(RuntimeError, "rollback incomplete"):
+                    apply_repairs(root, proposals)
+
+            first.write_text("KEEP=concurrent\\n", encoding="utf-8")
+            reports = recover_repairs(root)
+            self.assertEqual(len(reports), 1)
+            self.assertEqual(reports[0]["restored"], [])
+            self.assertEqual(reports[0]["unchanged"], ["b.env"])
+            self.assertEqual(reports[0]["conflicts"], ["a.env"])
+            self.assertEqual(first.read_text(encoding="utf-8"), "KEEP=concurrent\\n")
+            self.assertEqual(second.read_text(encoding="utf-8"), "DEBUG=true\\n")
+            self.assertEqual(len(list((root / ".aegisforge" / "transactions").glob("*.json"))), 1)
+
+    def test_custom_backup_directory_keeps_durable_recovery_backup_private(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "project"
+            root.mkdir()
+            custom_backups = Path(temp) / "user-backups"
+            source = root / "config.env"
+            source.write_text("DEBUG=true\\n", encoding="utf-8")
+            backups = apply_repairs(root, propose_repairs(root), custom_backups)
+            self.assertEqual(len(backups), 1)
+            self.assertEqual(backups[0].read_text(encoding="utf-8"), "DEBUG=true\\n")
+            self.assertEqual(list((root / ".aegisforge" / "transactions").glob("*.json")), [])
+            self.assertFalse((root / ".aegisforge" / "recovery").exists())
 
     def test_cli_preview_and_apply(self):
         with tempfile.TemporaryDirectory() as temp:

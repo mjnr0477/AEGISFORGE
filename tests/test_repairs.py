@@ -362,6 +362,36 @@ class RepairTests(unittest.TestCase):
             self.assertTrue((custom_backups / "b.env").is_file())
             self.assertFalse((root / ".aegisforge" / "recovery").exists())
 
+    def test_recovery_discards_committed_journal_without_rolling_back(self):
+        from hashlib import sha256
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "config.env"
+            original = b"DEBUG=true\\n"
+            replacement = b"DEBUG=false\\n"
+            source.write_bytes(replacement)
+            transaction_id = "c" * 32
+            transaction_dir = root / ".aegisforge" / "transactions"
+            transaction_dir.mkdir(parents=True)
+            manifest = {
+                "version": 1,
+                "transaction_id": transaction_id,
+                "phase": "committed",
+                "backup_root": f".aegisforge/backups/{transaction_id}",
+                "entries": [{
+                    "path": "config.env",
+                    "original_sha256": sha256(original).hexdigest(),
+                    "replacement_sha256": sha256(replacement).hexdigest(),
+                }],
+            }
+            (transaction_dir / f"{transaction_id}.json").write_text(
+                json.dumps(manifest), encoding="utf-8"
+            )
+            reports = recover_repairs(root)
+            self.assertEqual(reports[0]["status"], "committed")
+            self.assertEqual(source.read_bytes(), replacement)
+            self.assertEqual(list(transaction_dir.glob("*.json")), [])
+
     def test_recovery_rejects_traversal_paths_in_journal(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

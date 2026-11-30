@@ -148,7 +148,12 @@ def read_source_file(
 def collect_files(root: Path):
     files, skipped, errors = [], 0, []
     total, entries, directories = 0, 0, 0
-    for current, dirs, names in os.walk(root, followlinks=False):
+    def record_walk_error(error: OSError) -> None:
+        location = error.filename or root
+        detail = error.strerror or type(error).__name__
+        errors.append(f"directory traversal failed at {location}: {detail}")
+
+    for current, dirs, names in os.walk(root, followlinks=False, onerror=record_walk_error):
         directories += 1
         if directories > MAX_DIRECTORIES:
             errors.append(f"directory limit reached ({MAX_DIRECTORIES})")

@@ -63,6 +63,26 @@ class ControlledTrialTests(unittest.TestCase):
             self.assertEqual(report["decision"], "review")
             self.assertEqual(report["introduced_findings"][0]["rule_id"], "AF-PY-006")
 
+    def test_rooted_trial_reader_rejects_symlinked_parent_directory(self):
+        from aegisforge.engine import _read_regular_bytes
+
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            root = base / "project"
+            outside = base / "outside"
+            root.mkdir()
+            outside.mkdir()
+            secret = outside / "secret.py"
+            secret.write_text("value = 'outside'\\n", encoding="utf-8")
+            link = root / "linked"
+            try:
+                link.symlink_to(outside, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("directory symlinks are unavailable on this platform")
+
+            with self.assertRaises((OSError, ValueError)):
+                _read_regular_bytes(link / "secret.py", 1024, root=root)
+
     def test_rejects_stale_plan(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

@@ -58,7 +58,7 @@ class MissionCLITests(unittest.TestCase):
             with contextlib.redirect_stdout(output):
                 status=main(["mission","audit",str(root)])
         self.assertEqual(status,0)
-        self.assertIn("1 circular import groups",output.getvalue())
+        self.assertIn("1 circular import group",output.getvalue())
 
     def test_mission_incomplete_scan_returns_operational_error(self):
         with tempfile.TemporaryDirectory() as temp:

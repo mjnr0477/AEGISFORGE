@@ -432,7 +432,7 @@ def _validate_journal(
     if journal.get("transaction_id") != transaction_id:
         raise RuntimeError(f"repair transaction identity mismatch: {transaction_id}")
     phase = journal.get("phase", "pending")
-    if phase not in {"pending", "committed"}:
+    if phase not in ("pending", "committed"):
         raise RuntimeError(f"invalid repair transaction phase: {transaction_id}")
     backup_root = journal.get("backup_root")
     if not isinstance(backup_root, str):
@@ -538,7 +538,7 @@ def recover_repairs(target: str | Path) -> list[dict[str, Any]]:
             )
             try:
                 journal = json.loads(raw.decode("utf-8"))
-            except (UnicodeError, json.JSONDecodeError) as exc:
+            except (UnicodeError, json.JSONDecodeError, RecursionError) as exc:
                 raise RuntimeError(f"invalid repair transaction journal: {filename}") from exc
             backup_parts, entries, phase = _validate_journal(journal, transaction_id)
             if phase == "committed":
@@ -851,8 +851,13 @@ def apply_repairs(
             if recovery_fd is not None:
                 os.close(recovery_fd)
                 recovery_fd = None
-            _cleanup_recovery_backup(root_fd, transaction_id)
-            recovery_created = False
+            try:
+                _cleanup_recovery_backup(root_fd, transaction_id)
+                recovery_created = False
+            except (OSError, RuntimeError, ValueError):
+                # The transaction is already committed; leftover private recovery
+                # data is safer than attempting a post-commit rollback.
+                pass
         return backups
     except BaseException as original_error:
         if journal_created and transactions_fd is not None and _journal_is_committed(

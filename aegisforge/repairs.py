@@ -424,11 +424,16 @@ def _cleanup_recovery_backup(root_fd: int, transaction_id: str) -> None:
         os.close(aegis_fd)
 
 
-def _validate_journal(journal: Any, transaction_id: str) -> tuple[tuple[str, ...], list[dict[str, str]]]:
+def _validate_journal(
+    journal: Any, transaction_id: str
+) -> tuple[tuple[str, ...], list[dict[str, str]], str]:
     if not isinstance(journal, dict) or journal.get("version") != 1:
         raise RuntimeError(f"unsupported repair transaction journal: {transaction_id}")
     if journal.get("transaction_id") != transaction_id:
         raise RuntimeError(f"repair transaction identity mismatch: {transaction_id}")
+    phase = journal.get("phase", "pending")
+    if phase not in {"pending", "committed"}:
+        raise RuntimeError(f"invalid repair transaction phase: {transaction_id}")
     backup_root = journal.get("backup_root")
     if not isinstance(backup_root, str):
         raise RuntimeError(f"invalid recovery backup location: {transaction_id}")
@@ -483,7 +488,19 @@ def _validate_journal(journal: Any, transaction_id: str) -> tuple[tuple[str, ...
             "original_sha256": original,
             "replacement_sha256": replacement,
         })
-    return backup_parts.parts, clean_entries
+    return backup_parts.parts, clean_entries, phase
+
+
+def _journal_is_committed(parent_fd: int, filename: str) -> bool:
+    """Re-read a journal after an uncertain fsync/rename result."""
+    try:
+        raw, _info = _read_regular_file_at(
+            parent_fd, filename, MAX_REPAIR_JOURNAL_BYTES
+        )
+        data = json.loads(raw.decode("utf-8"))
+        return isinstance(data, dict) and data.get("phase") == "committed"
+    except (OSError, ValueError, UnicodeError, json.JSONDecodeError, RecursionError):
+        return False
 
 
 def recover_repairs(target: str | Path) -> list[dict[str, Any]]:
@@ -523,7 +540,21 @@ def recover_repairs(target: str | Path) -> list[dict[str, Any]]:
                 journal = json.loads(raw.decode("utf-8"))
             except (UnicodeError, json.JSONDecodeError) as exc:
                 raise RuntimeError(f"invalid repair transaction journal: {filename}") from exc
-            backup_parts, entries = _validate_journal(journal, transaction_id)
+            backup_parts, entries, phase = _validate_journal(journal, transaction_id)
+            if phase == "committed":
+                reports.append({
+                    "transaction_id": transaction_id,
+                    "status": "committed",
+                    "restored": [],
+                    "unchanged": [],
+                    "conflicts": [],
+                })
+                os.unlink(filename, dir_fd=transactions_fd)
+                os.fsync(transactions_fd)
+                if backup_parts[1] == "recovery":
+                    _cleanup_recovery_backup(root_fd, transaction_id)
+                continue
+
             backup_fd = _open_relative_directory(root_fd, backup_parts)
             restored: list[str] = []
             unchanged: list[str] = []
@@ -579,6 +610,7 @@ def recover_repairs(target: str | Path) -> list[dict[str, Any]]:
 
             report = {
                 "transaction_id": transaction_id,
+                "status": "recovered",
                 "restored": restored,
                 "unchanged": unchanged,
                 "conflicts": conflicts,
@@ -750,6 +782,7 @@ def apply_repairs(
         manifest = {
             "version": 1,
             "transaction_id": transaction_id,
+            "phase": "pending",
             "backup_root": recovery_backup_root.relative_to(root).as_posix(),
             "entries": [
                 {
@@ -804,9 +837,16 @@ def apply_repairs(
                 + ", ".join(sorted(set(remaining)))
             )
 
-        os.unlink(journal_name, dir_fd=transactions_fd)
-        os.fsync(transactions_fd)
-        journal_created = False
+        manifest["phase"] = "committed"
+        _write_json_file_at(transactions_fd, journal_name, manifest)
+        try:
+            os.unlink(journal_name, dir_fd=transactions_fd)
+            os.fsync(transactions_fd)
+            journal_created = False
+        except OSError:
+            # The verified operation is committed. Leave the committed journal
+            # for a later --recover pass rather than rolling back after commit.
+            return backups
         if not recovery_is_user_backup:
             if recovery_fd is not None:
                 os.close(recovery_fd)
@@ -815,6 +855,12 @@ def apply_repairs(
             recovery_created = False
         return backups
     except BaseException as original_error:
+        if journal_created and transactions_fd is not None and _journal_is_committed(
+            transactions_fd, journal_name
+        ):
+            # The durable commit marker landed even if its final fsync reported
+            # an error. Do not roll back a verified transaction.
+            return backups
         rollback_errors: list[str] = []
         for item in reversed(written):
             try:

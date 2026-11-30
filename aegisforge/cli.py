@@ -36,7 +36,8 @@ def build_parser() -> argparse.ArgumentParser:
     repair.add_argument("target", help="Project directory you own or are authorized to modify")
     repair.add_argument("--apply", action="store_true", help="Apply supported changes after creating backups")
     repair.add_argument("--backup-dir", help="Optional directory for original-file backups")
-    repair.add_argument("--recover", action="store_true", help="Recover interrupted repair transactions without overwriting conflicting external changes")\n    repair.add_argument("--dry-run", action="store_true", help="Preview --recover without changing files or journals")
+    repair.add_argument("--recover", action="store_true", help="Recover interrupted repair transactions without overwriting conflicting external changes")
+    repair.add_argument("--dry-run", action="store_true", help="Preview --recover without changing files or journals")
 
     server = commands.add_parser("serve", help="Open the local browser security workbench")
     server.add_argument("--host", choices=("127.0.0.1", "::1"), default="127.0.0.1")

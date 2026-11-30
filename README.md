@@ -76,6 +76,8 @@ aegisforge repair ./my-project --recover
 aegisforge tools --format json
 aegisforge mission audit ./my-project --format json
 aegisforge mission audit ./my-project --apply-supported-repairs
+aegisforge mission trial ./my-project
+aegisforge mission trial ./my-project --plan trial.json --format json
 
 aegisforge authority check --policy ./authority-policy.json \
   --audit-log ./.aegisforge/authority.jsonl \
@@ -89,6 +91,17 @@ Baseline comparison reports new, known, and resolved findings. Repair mode previ
 The mission runner is a deterministic local workflow engine, not a general AI model. It maps the Python structure, scans the project, prepares supported repair proposals, and pauses for approval before any file changes. Its report separates built-in repair proposals from findings that still need manual security review. If a mission fails or becomes incomplete, it returns all remaining findings to the manual-review list. --apply-supported-repairs is the explicit approval switch; the mission then runs a fresh verification scan.
 
 A scan returns exit code 1 when a finding meets the selected --fail-on threshold (high by default), 0 when no threshold is met, and 2 for an operational error or incomplete scan. Mission runs return 2 when the workflow fails or cannot complete its scan.
+
+### Controlled engineering trials
+
+Use a trial to evaluate proposed text replacements in a disposable copy of a project:
+
+~~~bash
+aegisforge mission trial ./my-project
+aegisforge mission trial ./my-project --plan trial.json --format json
+~~~
+
+Without a plan file, AegisForge tests its built-in conservative repair proposals. A supplied plan must contain only relative file paths, expected SHA-256 hashes, and replacement text. The engine rejects stale hashes, traversal paths, duplicate paths, oversized inputs, and unknown plan fields. It scans a temporary snapshot before and after the replacements; it never imports or executes candidate code or shell commands and never modifies the original project. Results are `accepted`, `review`, `rejected`, or `no_changes`. Acceptance is limited to the configured static rules and is not proof of functional correctness; a human must review and explicitly apply any accepted change.
 
 ### Scoped authority checks
 

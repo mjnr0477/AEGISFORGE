@@ -16,6 +16,7 @@ from typing import Any, Callable, Mapping
 
 from .authority import CAPABILITY_RE, AuthorityKernel
 from .engine import run_repair_trial
+from .engineering import build_engineering_plan, discover_project, run_python_tests
 from .models import Finding, ScanResult
 from .project_map import ProjectMap, build_project_map
 from .repairs import RepairProposal, apply_repairs, propose_repairs
@@ -298,9 +299,47 @@ def _project_repair_resource(
     return f"project:{root.as_posix()}"
 
 
+def _approved_test_handler(
+    target: str | Path,
+    test_id: str | None = None,
+    timeout_seconds: int = 120,
+):
+    """Registry adapter: the Authority Kernel approval is the only approval input."""
+    return run_python_tests(
+        target,
+        test_id=test_id,
+        timeout_seconds=timeout_seconds,
+        approve_execution=True,
+    )
+
+
 def create_local_registry() -> ToolRegistry:
     """Create the built-in, offline tool set."""
     registry = ToolRegistry()
+    registry.register(ActionTool(
+        "discover_project",
+        "Inventory supported project files and identify manifests, stacks, entrypoints, and Python tests without executing them.",
+        discover_project,
+        mutates=False,
+        capability="project.inspect",
+        scope_resolver=_project_resource,
+    ))
+    registry.register(ActionTool(
+        "plan_engineering_work",
+        "Create a deterministic dependency-ordered engineering plan without executing project code.",
+        build_engineering_plan,
+        mutates=False,
+        capability="project.inspect",
+        scope_resolver=_project_resource,
+    ))
+    registry.register(ActionTool(
+        "run_python_tests",
+        "Execute one discovered Python unittest suite only after exact-scope authorization and one-time approval.",
+        _approved_test_handler,
+        mutates=True,
+        capability="project.test.execute",
+        scope_resolver=_project_resource,
+    ))
     registry.register(ActionTool(
         "scan_project",
         "Read and statically analyze supported source and configuration files in a local directory.",

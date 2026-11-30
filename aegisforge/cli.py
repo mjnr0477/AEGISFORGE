@@ -45,6 +45,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     commands.add_parser("rules", help="List checks included in this release")
 
+    doctor = commands.add_parser("doctor", help="Run read-only installation and integration health checks")
+    doctor.add_argument("--format", choices=("text", "json"), default="text")
+
     tools = commands.add_parser("tools", help="List the explicitly registered local tools")
     tools.add_argument("--format", choices=("text", "json"), default="text")
 
@@ -95,6 +98,21 @@ def _write_report(report: str, destination: str | None) -> int:
         return 2
     print(f"Report written to {path}")
     return 0
+
+def _run_doctor(args: argparse.Namespace) -> int:
+    from .doctor import run_doctor
+
+    report = run_doctor()
+    if args.format == "json":
+        sys.stdout.write(json.dumps(report.to_dict(), indent=2, ensure_ascii=False) + "\\n")
+    else:
+        print(f"AegisForge doctor — version {report.version}")
+        for check in report.checks:
+            status = "PASS" if check.ok else "FAIL"
+            print(f"[{status}] {check.name}: {check.detail}")
+        print(f"Overall: {"HEALTHY" if report.ok else "NEEDS ATTENTION"}")
+    return 0 if report.ok else 2
+
 
 def _run_scan(args: argparse.Namespace) -> int:
     result = scan_directory(args.target)
@@ -385,6 +403,8 @@ def _run_baseline_compare(args: argparse.Namespace) -> int:
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.command == "doctor":
+            return _run_doctor(args)
         if args.command == "rules":
             for rule in RULES:
                 print(f"{rule.rule_id:12} {rule.severity.upper():8} {rule.title}\n             {rule.description}")

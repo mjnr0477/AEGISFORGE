@@ -375,8 +375,9 @@ class RepairTests(unittest.TestCase):
                     raise OSError("simulated journal cleanup failure")
                 return real_unlink(name, *args, **kwargs)
 
-            with patch("aegisforge.repairs.os.unlink", side_effect=fail_journal_unlink):
-                backups = apply_repairs(root, propose_repairs(root))
+            with patch("aegisforge.repairs._supports_safe_repair_dir_fd", return_value=True):
+                with patch("aegisforge.repairs.os.unlink", side_effect=fail_journal_unlink):
+                    backups = apply_repairs(root, propose_repairs(root))
 
             self.assertEqual(source.read_text(encoding="utf-8"), "DEBUG=false\\n")
             self.assertEqual(len(backups), 1)

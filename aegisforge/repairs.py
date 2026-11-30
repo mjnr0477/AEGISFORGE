@@ -14,6 +14,11 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - repair writes fail closed without flock
+    fcntl = None
+
 from .scanner import MAX_FILE_BYTES, MAX_FILES, MAX_TOTAL_BYTES, _open_directory_chain, collect_files, read_source_file, scan_directory
 
 DEBUG_ASSIGNMENT_RE = re.compile(r"^(\s*(?:DEBUG|debug)\s*[:=]\s*)(true|1|yes)\b", re.IGNORECASE)
@@ -140,10 +145,48 @@ def _reject_symlink_components(root: Path, candidate: Path) -> None:
 def _supports_safe_repair_dir_fd() -> bool:
     required = (os.open, os.mkdir, os.stat, os.unlink, os.rename)
     return (
-        all(item in getattr(os, "supports_dir_fd", set()) for item in required)
+        fcntl is not None
+        and all(item in getattr(os, "supports_dir_fd", set()) for item in required)
         and hasattr(os, "O_DIRECTORY")
         and hasattr(os, "O_NOFOLLOW")
     )
+
+
+def _acquire_repair_lock(root_fd: int) -> int:
+    """Serialize apply/recovery operations for one project directory."""
+    if fcntl is None:
+        raise RuntimeError("safe repair locking is unavailable on this platform")
+    aegis_fd = _open_relative_directory(root_fd, (".aegisforge",), create=True)
+    try:
+        flags = (
+            os.O_RDWR
+            | os.O_CREAT
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_NONBLOCK", 0)
+            | getattr(os, "O_CLOEXEC", 0)
+        )
+        lock_fd = os.open("repair.lock", flags, 0o600, dir_fd=aegis_fd)
+        try:
+            info = os.fstat(lock_fd)
+            if not stat.S_ISREG(info.st_mode):
+                raise RuntimeError("repair lock path is not a regular file")
+            os.fchmod(lock_fd, 0o600)
+            os.fsync(aegis_fd)
+            fcntl.flock(lock_fd, fcntl.LOCK_EX)
+            return lock_fd
+        except Exception:
+            os.close(lock_fd)
+            raise
+    finally:
+        os.close(aegis_fd)
+
+
+def _release_repair_lock(lock_fd: int) -> None:
+    try:
+        if fcntl is not None:
+            fcntl.flock(lock_fd, fcntl.LOCK_UN)
+    finally:
+        os.close(lock_fd)
 
 
 def _directory_flags() -> int:

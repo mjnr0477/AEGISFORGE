@@ -1,15 +1,15 @@
 name: tests
 on:
   push:
-    branches: [main, "feat/**", "integration/**"]
+    branches: [main, "feat/**", "integration/**", "builder/**"]
   pull_request:
-    branches: [main]
+    branches: [main, "feat/**"]
 
 permissions:
   contents: read
 
 concurrency:
-  group: aegisforge-tests-${{ github.ref }}
+  group: aegisforge-tests-${{ github.event.pull_request.head.ref || github.ref }}
   cancel-in-progress: true
 
 jobs:

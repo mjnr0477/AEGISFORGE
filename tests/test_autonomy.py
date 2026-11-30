@@ -29,11 +29,11 @@ class ToolRegistryTests(unittest.TestCase):
             tests.mkdir()
             marker = root / "executed.txt"
             (tests / "test_project.py").write_text(
-                "import unittest\\n"
-                "from pathlib import Path\\n"
-                "class ProjectTest(unittest.TestCase):\\n"
-                "    def test_writes_marker(self):\\n"
-                f"        Path({str(marker)!r}).write_text('approved')\\n",
+                "import unittest\n"
+                "from pathlib import Path\n"
+                "class ProjectTest(unittest.TestCase):\n"
+                "    def test_writes_marker(self):\n"
+                f"        Path({str(marker)!r}).write_text('approved')\n",
                 encoding="utf-8",
             )
             resource = f"project:{root.resolve().as_posix()}"

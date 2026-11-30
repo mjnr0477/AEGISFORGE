@@ -38,6 +38,15 @@ class AnalyzerTests(unittest.TestCase):
         findings = analyze_python(source, "app.py")
         self.assertIn("AF-PY-001", {item.rule_id for item in findings})
 
+    def test_function_default_uses_outer_import_alias(self):
+        source = (
+            "from builtins import eval as run_code\\n"
+            "def endpoint(run_code=run_code(user_input)):\\n"
+            "    return None\\n"
+        )
+        findings = analyze_python(source, "app.py")
+        self.assertIn("AF-PY-001", {item.rule_id for item in findings})
+
     def test_function_parameter_shadows_module_sink_alias(self):
         source = "import subprocess as sp\ndef endpoint(sp):\n    sp.run(command, shell=True)\n"
         findings = analyze_python(source, "app.py")

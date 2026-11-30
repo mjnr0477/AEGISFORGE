@@ -362,6 +362,29 @@ class RepairTests(unittest.TestCase):
             self.assertTrue((custom_backups / "b.env").is_file())
             self.assertFalse((root / ".aegisforge" / "recovery").exists())
 
+    def test_failed_journal_cleanup_is_reconciled_as_committed(self):
+        from aegisforge import repairs
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "config.env"
+            source.write_text("DEBUG=true\\n", encoding="utf-8")
+            real_unlink = os.unlink
+
+            def fail_journal_unlink(name, *args, **kwargs):
+                if isinstance(name, str) and name.endswith(".json"):
+                    raise OSError("simulated journal cleanup failure")
+                return real_unlink(name, *args, **kwargs)
+
+            with patch("aegisforge.repairs.os.unlink", side_effect=fail_journal_unlink):
+                backups = apply_repairs(root, propose_repairs(root))
+
+            self.assertEqual(source.read_text(encoding="utf-8"), "DEBUG=false\\n")
+            self.assertEqual(len(backups), 1)
+            reports = recover_repairs(root)
+            self.assertEqual(reports[0]["status"], "committed")
+            self.assertEqual(source.read_text(encoding="utf-8"), "DEBUG=false\\n")
+            self.assertEqual(list((root / ".aegisforge" / "transactions").glob("*.json")), [])
+
     def test_recovery_discards_committed_journal_without_rolling_back(self):
         from hashlib import sha256
         with tempfile.TemporaryDirectory() as temp:

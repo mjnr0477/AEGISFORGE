@@ -534,8 +534,8 @@ class RepairTests(unittest.TestCase):
             root = Path(temp)
             first = root / "a.env"
             second = root / "b.env"
-            first.write_text("DEBUG=true\\n", encoding="utf-8")
-            second.write_text("DEBUG=true\\n", encoding="utf-8")
+            first.write_text("DEBUG=true\n", encoding="utf-8")
+            second.write_text("DEBUG=true\n", encoding="utf-8")
             proposals = propose_repairs(root)
             real_replace = repairs._atomic_replace_file_at
             calls = 0
@@ -572,13 +572,25 @@ class RepairTests(unittest.TestCase):
                 sorted(path.read_bytes() for path in transaction_dir.glob("*.json")),
                 journals_before,
             )
+            cli_preview = subprocess.run(
+                [
+                    sys.executable, "-m", "aegisforge", "repair", str(root),
+                    "--recover", "--dry-run",
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(cli_preview.returncode, 0, cli_preview.stderr)
+            self.assertIn("Would restore: 1", cli_preview.stdout)
+            self.assertIn("Dry run only", cli_preview.stdout)
+            self.assertEqual(first.read_bytes(), first_before)
 
     def test_recovery_dry_run_detects_corrupt_backup_without_restoring(self):
         from aegisforge import repairs
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             source = root / "config.env"
-            source.write_text("DEBUG=true\\n", encoding="utf-8")
+            source.write_text("DEBUG=true\n", encoding="utf-8")
             proposals = propose_repairs(root)
             real_replace = repairs._atomic_replace_file_at
             calls = 0
@@ -598,12 +610,12 @@ class RepairTests(unittest.TestCase):
                     apply_repairs(root, proposals)
 
             backup = next((root / ".aegisforge" / "backups").rglob("config.env"))
-            backup.write_text("CORRUPTED\\n", encoding="utf-8")
+            backup.write_text("CORRUPTED\n", encoding="utf-8")
             reports = repairs.inspect_repair_recovery(root)
             self.assertEqual(reports[0]["would_restore"], [])
             self.assertEqual(reports[0]["conflicts"], ["config.env"])
             self.assertIn("backup digest", reports[0]["conflict_reasons"]["config.env"])
-            self.assertEqual(source.read_text(encoding="utf-8"), "DEBUG=false\\n")
+            self.assertEqual(source.read_text(encoding="utf-8"), "DEBUG=false\n")
 
 if __name__ == "__main__":
     unittest.main()

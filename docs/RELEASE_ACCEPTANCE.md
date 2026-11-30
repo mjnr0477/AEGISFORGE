@@ -26,7 +26,6 @@ aegisforge mission audit ./project --format json
 aegisforge plan ./project
 aegisforge test ./project
 aegisforge test ./project --run
-aegisforge map ./project --format json
 aegisforge mission trial ./project
 ~~~
 
@@ -123,6 +122,15 @@ A release candidate must satisfy all of the following on the exact final commit:
 - The final pull request diff is reviewed before merge.
 
 A successful CI run on an earlier commit does not satisfy the exact-final-commit gate.
+
+## Operational deployment gates
+
+- Authenticate the operator and approver in the host application; the Authority Kernel does not authenticate identities. Do not expose approval issuance to untrusted clients.
+- Use one writer process per authority audit log. The hash chain is tamper-evident, but the synchronization lock is process-local and does not serialize independent processes.
+- Keep the browser workbench loopback-only. It is not a remote multi-user service.
+- The verified CI platform is Ubuntu/Linux with Python 3.10–3.13. Baseline and repair writes fail closed when required descriptor-relative filesystem primitives are unavailable; Windows and macOS still require independent validation.
+- GitHub Actions are pinned to immutable commit SHAs. A dependency-audit job and pinned build environment remain follow-up work; the project currently has no declared runtime dependencies.
+- Verify repository branch protection/rulesets in GitHub settings before accepting outside contributions or enabling automatic merges. The integration audit could not verify that `main` is protected.
 
 ## Explicit release boundaries
 

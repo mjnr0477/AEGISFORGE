@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import sys
@@ -324,6 +325,64 @@ class RepairTests(unittest.TestCase):
             self.assertEqual(first.read_text(encoding="utf-8"), "KEEP=concurrent\\n")
             self.assertEqual(second.read_text(encoding="utf-8"), "DEBUG=true\\n")
             self.assertEqual(len(list((root / ".aegisforge" / "transactions").glob("*.json"))), 1)
+
+    def test_custom_backup_directory_can_recover_interrupted_batch(self):
+        from aegisforge import repairs
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            root = base / "project"
+            root.mkdir()
+            custom_backups = base / "user-backups"
+            first = root / "a.env"
+            second = root / "b.env"
+            first.write_text("DEBUG=true\\n", encoding="utf-8")
+            second.write_text("DEBUG=true\\n", encoding="utf-8")
+            proposals = propose_repairs(root)
+            real_replace = repairs._atomic_replace_file_at
+            calls = 0
+
+            def simulate_partial_write(parent_fd, name, data, source_info, **kwargs):
+                nonlocal calls
+                calls += 1
+                if calls in {2, 3}:
+                    raise OSError("simulated interrupted batch")
+                return real_replace(parent_fd, name, data, source_info, **kwargs)
+
+            with patch("aegisforge.repairs._atomic_replace_file_at", side_effect=simulate_partial_write):
+                with self.assertRaisesRegex(RuntimeError, "rollback incomplete"):
+                    apply_repairs(root, proposals, custom_backups)
+
+            self.assertTrue((root / ".aegisforge" / "recovery").exists())
+            reports = recover_repairs(root)
+            self.assertEqual(reports[0]["restored"], ["a.env"])
+            self.assertEqual(reports[0]["unchanged"], ["b.env"])
+            self.assertEqual(first.read_text(encoding="utf-8"), "DEBUG=true\\n")
+            self.assertEqual(second.read_text(encoding="utf-8"), "DEBUG=true\\n")
+            self.assertTrue((custom_backups / "a.env").is_file())
+            self.assertTrue((custom_backups / "b.env").is_file())
+            self.assertFalse((root / ".aegisforge" / "recovery").exists())
+
+    def test_recovery_rejects_traversal_paths_in_journal(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            transaction_id = "a" * 32
+            transaction_dir = root / ".aegisforge" / "transactions"
+            transaction_dir.mkdir(parents=True)
+            manifest = {
+                "version": 1,
+                "transaction_id": transaction_id,
+                "backup_root": f".aegisforge/backups/{transaction_id}",
+                "entries": [{
+                    "path": "../outside.env",
+                    "original_sha256": "a" * 64,
+                    "replacement_sha256": "b" * 64,
+                }],
+            }
+            (transaction_dir / f"{transaction_id}.json").write_text(
+                json.dumps(manifest), encoding="utf-8"
+            )
+            with self.assertRaisesRegex(RuntimeError, "unsafe or duplicate repair transaction path"):
+                recover_repairs(root)
 
     def test_custom_backup_directory_keeps_durable_recovery_backup_private(self):
         with tempfile.TemporaryDirectory() as temp:

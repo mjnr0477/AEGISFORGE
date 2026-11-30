@@ -399,6 +399,35 @@ class AuthorityKernelTests(unittest.TestCase):
             with self.assertRaises(AuditLogIntegrityError):
                 kernel.authorize(subject="operator", capability="project.inspect", resource="project:/repo-a")
 
+    def test_audit_log_rejects_duplicate_json_object_keys_at_any_depth(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "audit.jsonl"
+            kernel = self.make_kernel(audit_path=path)
+            kernel.authorize(
+                subject="operator",
+                capability="project.inspect",
+                resource="project:/repo-a",
+            )
+            valid_line = path.read_text(encoding="utf-8")
+
+            # These duplicates preserve the value seen by ordinary json.loads(),
+            # so the existing canonical hash still matches. A security ledger
+            # must reject the ambiguous representation rather than pick a winner.
+            duplicate_fields = (
+                ('"sequence":1', '"sequence":1,"sequence":1'),
+                ('"subject":"operator"', '"subject":"forged","subject":"operator"'),
+            )
+            for original, duplicated in duplicate_fields:
+                with self.subTest(field=original):
+                    path.write_text(
+                        valid_line.replace(original, duplicated, 1),
+                        encoding="utf-8",
+                    )
+                    with self.assertRaisesRegex(
+                        AuditLogIntegrityError, "duplicate JSON object key"
+                    ):
+                        self.make_kernel(audit_path=path)
+
     def test_policy_file_loads_exact_expiring_grants(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "policy.json"

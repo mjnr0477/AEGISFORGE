@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 import tempfile
@@ -159,14 +160,14 @@ class RepairTests(unittest.TestCase):
             outside_source = Path(outside) / "config.env"
             outside_source.write_text("KEEP=outside\n", encoding="utf-8")
             proposals = propose_repairs(root)
-            real_rename = __import__("os").rename
+            real_rename = os.rename
             injected = False
 
             def swap_target_then_rename(src, dst, *, src_dir_fd=None, dst_dir_fd=None):
                 nonlocal injected
                 if not injected:
-                    __import__("os").unlink(dst, dir_fd=dst_dir_fd)
-                    __import__("os").symlink(outside_source, dst, dir_fd=dst_dir_fd)
+                    os.unlink(dst, dir_fd=dst_dir_fd)
+                    os.symlink(outside_source, dst, dir_fd=dst_dir_fd)
                     injected = True
                 return real_rename(
                     src, dst, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd

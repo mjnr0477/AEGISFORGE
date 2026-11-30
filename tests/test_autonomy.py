@@ -23,7 +23,7 @@ class ToolRegistryTests(unittest.TestCase):
         self.assertEqual(registry.call("read_project","hello"),"HELLO")
 
     def test_project_test_execution_requires_exact_scope_and_one_time_approval(self):
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryDirectory() as other_temp:
             root = Path(temp)
             tests = root / "tests"
             tests.mkdir()
@@ -62,7 +62,7 @@ class ToolRegistryTests(unittest.TestCase):
                 resource=resource,
                 approver="owner",
             )
-            other_root = root / "other-project"
+            other_root = Path(other_temp)
             other_tests = other_root / "tests"
             other_tests.mkdir(parents=True)
             other_marker = other_root / "executed.txt"

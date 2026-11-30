@@ -279,6 +279,46 @@ class _PythonVisitor(ast.NodeVisitor):
         return replacement + (dot + rest if dot else "")
     def _visit_scoped(self, node: ast.AST) -> None:
         previous_aliases = self.aliases.copy()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            # Decorators, defaults, and annotations are evaluated outside the function scope.
+            for expression in node.decorator_list:
+                self.visit(expression)
+            for expression in (*node.args.defaults, *(item for item in node.args.kw_defaults if item)):
+                self.visit(expression)
+            arguments = (
+                *node.args.posonlyargs,
+                *node.args.args,
+                *node.args.kwonlyargs,
+            )
+            for argument in (*arguments, node.args.vararg, node.args.kwarg):
+                if argument is not None and argument.annotation is not None:
+                    self.visit(argument.annotation)
+            if node.returns is not None:
+                self.visit(node.returns)
+            bound_names = _python_scope_bound_names(node)
+            self.aliases = {
+                name: value for name, value in previous_aliases.items()
+                if name not in bound_names
+            }
+            try:
+                for statement in node.body:
+                    self.visit(statement)
+            finally:
+                self.aliases = previous_aliases
+            return
+        if isinstance(node, ast.Lambda):
+            for expression in (*node.args.defaults, *(item for item in node.args.kw_defaults if item)):
+                self.visit(expression)
+            bound_names = _python_scope_bound_names(node)
+            self.aliases = {
+                name: value for name, value in previous_aliases.items()
+                if name not in bound_names
+            }
+            try:
+                self.visit(node.body)
+            finally:
+                self.aliases = previous_aliases
+            return
         bound_names = _python_scope_bound_names(node)
         self.aliases = {
             name: value for name, value in previous_aliases.items()

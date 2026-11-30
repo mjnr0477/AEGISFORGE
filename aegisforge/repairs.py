@@ -161,6 +161,7 @@ def _open_directory_path(path: Path, *, create: bool) -> int:
                     raise
                 try:
                     os.mkdir(component, 0o700, dir_fd=fd)
+                    os.fsync(fd)
                 except FileExistsError:
                     pass
                 next_fd = os.open(component, _directory_flags(), dir_fd=fd)
@@ -275,7 +276,12 @@ def _write_new_file_at(
 
 
 def _atomic_replace_file_at(
-    parent_fd: int, name: str, data: bytes, source_info: os.stat_result
+    parent_fd: int,
+    name: str,
+    data: bytes,
+    source_info: os.stat_result,
+    *,
+    expected_info: os.stat_result | None = None,
 ) -> os.stat_result:
     """Write and fsync a sibling temp file, then atomically replace by dirfd."""
     flags = (
@@ -305,6 +311,14 @@ def _atomic_replace_file_at(
     else:
         os.close(fd)
     try:
+        current_info = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+        expected = expected_info or source_info
+        if (
+            not stat.S_ISREG(current_info.st_mode)
+            or (current_info.st_dev, current_info.st_ino)
+            != (expected.st_dev, expected.st_ino)
+        ):
+            raise RuntimeError("repair target changed before atomic replacement")
         os.rename(
             temporary, name,
             src_dir_fd=parent_fd,
@@ -401,6 +415,7 @@ def apply_repairs(
                 stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
                 stamp = f"{stamp}-{secrets.token_hex(4)}"
                 os.mkdir(stamp, 0o700, dir_fd=backup_parent_fd)
+                os.fsync(backup_parent_fd)
                 backup_fd = os.open(stamp, _directory_flags(), dir_fd=backup_parent_fd)
                 backup_root = backup_base / stamp
             finally:
@@ -468,7 +483,7 @@ def apply_repairs(
                 + ", ".join(sorted(set(remaining)))
             )
         return backups
-    except (OSError, RuntimeError, UnicodeError, ValueError) as original_error:
+    except BaseException as original_error:
         rollback_errors: list[str] = []
         for item in reversed(written):
             try:
@@ -487,6 +502,7 @@ def apply_repairs(
                     item["name"],
                     item["original_bytes"],
                     item["original_info"],
+                    expected_info=replacement_info,
                 )
                 os.fsync(item["parent_fd"])
             except (OSError, RuntimeError, ValueError) as rollback_error:

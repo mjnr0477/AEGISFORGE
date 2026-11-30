@@ -15,6 +15,7 @@ from types import MappingProxyType
 from typing import Any, Callable, Mapping
 
 from .authority import CAPABILITY_RE, AuthorityKernel
+from .engine import run_repair_trial
 from .models import Finding, ScanResult
 from .project_map import ProjectMap, build_project_map
 from .repairs import RepairProposal, apply_repairs, propose_repairs
@@ -320,6 +321,14 @@ def create_local_registry() -> ToolRegistry:
         "propose_repairs",
         "Generate supported deterministic repair previews without changing files.",
         propose_repairs,
+        mutates=False,
+        capability="project.inspect",
+        scope_resolver=_project_resource,
+    ))
+    registry.register(ActionTool(
+        "trial_repairs",
+        "Evaluate built-in conservative repair proposals in a disposable workspace without changing project files.",
+        run_repair_trial,
         mutates=False,
         capability="project.inspect",
         scope_resolver=_project_resource,

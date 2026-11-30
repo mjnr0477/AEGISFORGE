@@ -10,6 +10,7 @@ import stat
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 from .scanner import MAX_FILE_BYTES, MAX_FILES, MAX_TOTAL_BYTES, _open_directory_chain, collect_files, read_source_file, scan_directory
 
@@ -309,7 +310,6 @@ def _atomic_replace_file_at(
             src_dir_fd=parent_fd,
             dst_dir_fd=parent_fd,
         )
-        os.fsync(parent_fd)
         return replacement_info
     except Exception:
         try:
@@ -447,6 +447,7 @@ def apply_repairs(
             )
             item["replacement_info"] = replacement_info
             written.append(item)
+            os.fsync(item["parent_fd"])
 
         verification = scan_directory(root)
         remaining = [
@@ -487,6 +488,7 @@ def apply_repairs(
                     item["original_bytes"],
                     item["original_info"],
                 )
+                os.fsync(item["parent_fd"])
             except (OSError, RuntimeError, ValueError) as rollback_error:
                 rollback_errors.append(
                     f"{item['proposal'].path}: {type(rollback_error).__name__}"

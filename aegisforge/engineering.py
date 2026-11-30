@@ -338,7 +338,7 @@ def run_python_tests(
 
     This is not a sandbox: tests execute with the current user's filesystem and
     network permissions. The runner uses argv without a shell, a reduced
-    environment, a process-group timeout, and a bounded captured output buffer.
+    environment, a timeout and process-group cleanup on POSIX, and a bounded captured output buffer.
     """
     if not approve_execution:
         raise PermissionError(

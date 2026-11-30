@@ -260,7 +260,7 @@ class RepairTests(unittest.TestCase):
             nested = root / "nested"
             nested.mkdir()
             source = nested / "config.env"
-            original = "DEBUG=true\\n"
+            original = "DEBUG=true\n"
             source.write_text(original, encoding="utf-8")
             proposals = propose_repairs(root)
             backup_dir = root / "custom-backups"

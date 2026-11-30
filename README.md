@@ -59,6 +59,8 @@ aegisforge baseline create ./my-project
 aegisforge baseline compare ./my-project --input ./my-project/.aegisforge/baseline.json
 aegisforge repair ./my-project
 aegisforge repair ./my-project --apply
+aegisforge repair ./my-project --recover --dry-run
+aegisforge repair ./my-project --recover
 aegisforge tools --format json
 aegisforge mission audit ./my-project --format json
 aegisforge mission audit ./my-project --apply-supported-repairs
@@ -70,7 +72,7 @@ aegisforge authority check --policy ./authority-policy.json \
 aegisforge authority audit --audit-log ./.aegisforge/authority.jsonl
 ~~~
 
-Baseline comparison reports new, known, and resolved findings. Repair mode previews supported changes by default; --apply is explicit, creates exclusive backups under .aegisforge/backups, writes through descriptor-relative temporary files and atomic replacement, rescans the project, and restores originals only when the target still matches the repair's output. A bounded, fsynced transaction journal is created before source replacement; after an interrupted batch, run `aegisforge repair ./my-project --recover` to restore files that still match the transaction's replacement digest. Files with unrelated concurrent changes are left untouched and reported for manual reconciliation. Apply and recovery operations share a private per-project advisory lock; hard-linked or non-private lock files are refused. Mutation and recovery fail closed on platforms without the required descriptor-relative filesystem and locking support.
+Baseline comparison reports new, known, and resolved findings. Repair mode previews supported changes by default; --apply is explicit, creates exclusive backups under .aegisforge/backups, writes through descriptor-relative temporary files and atomic replacement, rescans the project, and restores originals only when the target still matches the repair's output. A bounded, fsynced transaction journal is created before source replacement; after an interrupted batch, run `aegisforge repair ./my-project --recover` to restore files that still match the transaction's replacement digest. Files with unrelated concurrent changes are left untouched and reported for manual reconciliation. Preview the same recovery decisions without changing files or journals by adding `--dry-run`. Apply and recovery operations share a private per-project advisory lock; hard-linked or non-private lock files are refused. Mutation and recovery fail closed on platforms without the required descriptor-relative filesystem and locking support.
 
 The mission runner is a deterministic local workflow engine, not a general AI model. It maps the Python structure, scans the project, prepares supported repair proposals, and pauses for approval before any file changes. Its report separates built-in repair proposals from findings that still need manual security review. If a mission fails or becomes incomplete, it returns all remaining findings to the manual-review list. --apply-supported-repairs is the explicit approval switch; the mission then runs a fresh verification scan.
 

@@ -4,6 +4,7 @@
 - Added bounded local project discovery and deterministic dependency-ordered engineering plans.
 - Added preview-first Python unittest discovery and explicitly approved test execution with bounded output, timeouts, and POSIX process-group cleanup; test execution remains unsandboxed and runs with the current user's permissions.
 - Registered discovery and planning as read-only project-scoped tools and test execution as a mutating `project.test.execute` capability requiring an exact-scope grant and one-time approval.
+- Persistent authority ledgers now reject hard-linked, foreign-owned, or group/world-accessible files on both read and append.
 - Baseline loading and creation now use bounded regular-file reads, duplicate-key rejection, and no-follow atomic writes through pinned directory descriptors.
 - Authority audit-ledger parsing now rejects duplicate JSON keys, including nested event fields, before validating the hash chain.
 - Authority policy loading now rejects duplicate JSON keys, non-regular files, oversized inputs, concurrent read changes, and grant lists above the configured limit.

@@ -614,9 +614,6 @@ def apply_repairs(
     backup_root: Path
     recovery_backup_root: Path
     try:
-        transactions_fd = _open_relative_directory(
-            root_fd, (".aegisforge", "transactions"), create=True
-        )
         total_bytes = 0
         seen_paths: set[str] = set()
         for proposal in proposals:
@@ -724,6 +721,9 @@ def apply_repairs(
                     os.close(user_destination_fd)
             backups.append(backup_root.joinpath(*relative.parts))
 
+        transactions_fd = _open_relative_directory(
+            root_fd, (".aegisforge", "transactions"), create=True
+        )
         manifest = {
             "version": 1,
             "transaction_id": transaction_id,

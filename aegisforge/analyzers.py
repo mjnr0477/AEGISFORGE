@@ -310,7 +310,28 @@ class _PythonVisitor(ast.NodeVisitor):
             self.aliases[local_name] = f"{module}.{item.name}" if module else item.name
         self.generic_visit(node)
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
-        self._visit_scoped(node)
+        previous_aliases = self.aliases.copy()
+        for expression in (*node.decorator_list, *node.bases):
+            self.visit(expression)
+        for keyword in node.keywords:
+            self.visit(keyword.value)
+        class_bindings = _python_scope_bound_names(node)
+        class_aliases = {
+            name: value for name, value in previous_aliases.items()
+            if name not in class_bindings
+        }
+        try:
+            for statement in node.body:
+                if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    # Methods resolve globals from the enclosing module, not the class namespace.
+                    self.aliases = previous_aliases.copy()
+                    self.visit(statement)
+                else:
+                    self.aliases = class_aliases.copy()
+                    self.visit(statement)
+                    class_aliases = self.aliases.copy()
+        finally:
+            self.aliases = previous_aliases
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
         self._visit_scoped(node)
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:

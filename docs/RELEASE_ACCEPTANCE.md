@@ -23,7 +23,10 @@ Run a local inspection:
 aegisforge map ./project
 aegisforge scan ./project --format json --output report.json
 aegisforge mission audit ./project --format json
+aegisforge mission trial ./project
 ~~~
+
+A controlled trial evaluates a built-in repair plan in a disposable copy. A custom plan must be strict JSON with relative paths and expected SHA-256 values. Confirm the original project remains byte-for-byte unchanged after accepted, review, or rejected outcomes.
 
 Preview a supported repair before applying it:
 

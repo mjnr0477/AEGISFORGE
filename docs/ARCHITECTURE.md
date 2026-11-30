@@ -2,6 +2,10 @@
 
 AegisForge v0.5.0 is a local-first static security workbench, Python source mapper, conservative source-to-sink analyzer, and deterministic mission runner. It has no external model API, telemetry endpoint, or cloud runtime requirement.
 
+## Product integration check
+
+The `aegisforge doctor` command performs read-only installation checks across the runtime, packaged browser assets, explicit local tool registry, default-deny authority kernel, and scanner-to-project-map pipeline. Its end-to-end probe creates a disposable temporary project, scans and maps one inert Python file, and removes the temporary directory on exit. It does not inspect or modify the user's selected project, execute scanned source, create approval tokens, or contact external services. The command returns a machine-readable JSON report when requested and exits nonzero if any required subsystem check fails.
+
 ## Data flow
 
 1. The CLI validates a local directory or starts the loopback-only web server.

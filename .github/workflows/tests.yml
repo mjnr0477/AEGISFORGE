@@ -1,9 +1,9 @@
 name: tests
 on:
   push:
-    branches: [main, "feat/**", "integration/**", "builder/**"]
+    branches: [main, "feat/**", "integration/**", "builder/**", "feature/**", "work/**"]
   pull_request:
-    branches: [main, "feat/**"]
+    branches: [main, "feat/**", "integration/**"]
 
 permissions:
   contents: read

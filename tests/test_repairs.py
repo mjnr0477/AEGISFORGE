@@ -589,8 +589,10 @@ class RepairTests(unittest.TestCase):
         from aegisforge import repairs
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            source = root / "config.env"
+            source = root / "a.env"
+            second = root / "b.env"
             source.write_text("DEBUG=true\n", encoding="utf-8")
+            second.write_text("DEBUG=true\n", encoding="utf-8")
             proposals = propose_repairs(root)
             real_replace = repairs._atomic_replace_file_at
             calls = 0
@@ -609,13 +611,14 @@ class RepairTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "rollback incomplete"):
                     apply_repairs(root, proposals)
 
-            backup = next((root / ".aegisforge" / "backups").rglob("config.env"))
+            backup = next((root / ".aegisforge" / "backups").rglob("a.env"))
             backup.write_text("CORRUPTED\n", encoding="utf-8")
             reports = repairs.inspect_repair_recovery(root)
             self.assertEqual(reports[0]["would_restore"], [])
-            self.assertEqual(reports[0]["conflicts"], ["config.env"])
-            self.assertIn("backup digest", reports[0]["conflict_reasons"]["config.env"])
+            self.assertEqual(reports[0]["conflicts"], ["a.env"])
+            self.assertIn("backup digest", reports[0]["conflict_reasons"]["a.env"])
             self.assertEqual(source.read_text(encoding="utf-8"), "DEBUG=false\n")
+            self.assertEqual(second.read_text(encoding="utf-8"), "DEBUG=true\n")
 
 if __name__ == "__main__":
     unittest.main()

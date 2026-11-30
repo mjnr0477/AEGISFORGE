@@ -33,6 +33,36 @@ class AnalyzerTests(unittest.TestCase):
         )
         self.assertIn("AF-PY-003", {item.rule_id for item in findings})
 
+    def test_detects_function_local_imported_eval_alias(self):
+        source = "def endpoint():\\n    from builtins import eval as run_code\\n    run_code(user_input)\\n"
+        findings = analyze_python(source, "app.py")
+        self.assertIn("AF-PY-001", {item.rule_id for item in findings})
+
+    def test_function_parameter_shadows_module_sink_alias(self):
+        source = "import subprocess as sp\\ndef endpoint(sp):\\n    sp.run(command, shell=True)\\n"
+        findings = analyze_python(source, "app.py")
+        self.assertNotIn("AF-PY-002", {item.rule_id for item in findings})
+
+    def test_function_assignment_shadows_module_sink_alias(self):
+        source = "import subprocess as sp\\ndef endpoint():\\n    sp = safe_callable\\n    sp.run(command, shell=True)\\n"
+        findings = analyze_python(source, "app.py")
+        self.assertNotIn("AF-PY-002", {item.rule_id for item in findings})
+
+    def test_lambda_parameter_shadows_module_sink_alias(self):
+        source = "import subprocess as sp\\nhandler = lambda sp: sp.run(command, shell=True)\\n"
+        findings = analyze_python(source, "app.py")
+        self.assertNotIn("AF-PY-002", {item.rule_id for item in findings})
+
+    def test_class_namespace_import_does_not_leak_into_method(self):
+        source = (
+            "class Handler:\\n"
+            "    import subprocess as sp\\n"
+            "    def endpoint(self):\\n"
+            "        sp.run(command, shell=True)\\n"
+        )
+        findings = analyze_python(source, "app.py")
+        self.assertNotIn("AF-PY-002", {item.rule_id for item in findings})
+
     def test_does_not_execute_scanned_source(self):
         with tempfile.TemporaryDirectory() as folder:
             marker = Path(folder) / "executed.txt"

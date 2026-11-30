@@ -48,6 +48,17 @@ class ProjectDiscoveryTests(unittest.TestCase):
         self.assertEqual(profile.test_commands[0].test_root, "src/sample")
         self.assertEqual(profile.test_commands[0].command[-4:], ("discover", "-s", "src/sample", "-v"))
 
+    def test_nested_test_subdirectories_are_discovered_independently(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            nested = root / "tests" / "unit"
+            nested.mkdir(parents=True)
+            (nested / "test_app.py").write_text("import unittest\\n", encoding="utf-8")
+            profile = discover_project(root)
+        self.assertEqual(len(profile.test_commands), 1)
+        self.assertEqual(profile.test_commands[0].test_root, "tests/unit")
+        self.assertEqual(profile.test_commands[0].test_id, "python-unittest-tests-unit")
+
     def test_discovery_does_not_execute_project_code(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

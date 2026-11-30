@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from .models import SEVERITY_ORDER
-from .scanner import MAX_FILE_BYTES, collect_files, scan_directory
+from .scanner import MAX_FILE_BYTES, _open_file_descriptor, collect_files, scan_directory
 
 PLAN_SCHEMA_VERSION = 1
 MAX_PLAN_BYTES = 2 * 1024 * 1024
@@ -25,20 +25,22 @@ MAX_TOTAL_REPLACEMENT_BYTES = 10 * 1024 * 1024
 _HEX = frozenset("0123456789abcdef")
 
 
-def _read_regular_bytes(path: Path, max_bytes: int) -> bytes:
-    """Read one regular file without following a symlink or trusting stale metadata."""
-    before = path.lstat()
-    if not stat.S_ISREG(before.st_mode):
-        raise ValueError(f"refusing non-regular file: {path}")
-    if before.st_size > max_bytes:
-        raise ValueError(f"file exceeds {max_bytes} bytes: {path}")
+def _read_regular_bytes(
+    path: Path,
+    max_bytes: int,
+    *,
+    root: Path | None = None,
+) -> bytes:
+    """Read a bounded regular file through the scanner's rooted no-follow opener.
 
-    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    descriptor = os.open(path, flags)
+    Supplying root pins every parent directory component beneath the project
+    root, preventing a swapped parent symlink from redirecting a trial read.
+    """
+    descriptor = _open_file_descriptor(path, root=root)
     try:
         opened = os.fstat(descriptor)
-        if not stat.S_ISREG(opened.st_mode) or (before.st_dev, before.st_ino) != (opened.st_dev, opened.st_ino):
-            raise ValueError(f"file changed while opening: {path}")
+        if not stat.S_ISREG(opened.st_mode):
+            raise ValueError(f"refusing non-regular file: {path}")
         if opened.st_size > max_bytes:
             raise ValueError(f"file exceeds {max_bytes} bytes: {path}")
         before_read = (opened.st_size, opened.st_mtime_ns, opened.st_ctime_ns)
@@ -187,7 +189,7 @@ def run_trial(target: str | Path, plan: dict[str, Any]) -> dict[str, Any]:
     source_files: dict[str, bytes] = {}
     for source_path in paths:
         relative = source_path.relative_to(root).as_posix()
-        source_files[relative] = _read_regular_bytes(source_path, MAX_FILE_BYTES)
+        source_files[relative] = _read_regular_bytes(source_path, MAX_FILE_BYTES, root=root)
 
     # Validate every expected digest before creating or modifying the candidate workspace.
     for change in validated["changes"]:

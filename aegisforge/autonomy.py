@@ -350,7 +350,7 @@ def create_local_registry() -> ToolRegistry:
     ))
     registry.register(ActionTool(
         "map_project",
-        "Build a read-only AST index of Python modules, imports, classes, functions, and call sites.",
+        "Build a read-only AST index of Python modules, internal imports, cross-file calls, and circular dependency groups.",
         build_project_map,
         mutates=False,
         capability="project.inspect",
@@ -501,7 +501,10 @@ def run_audit_mission(
                 f"Indexed {result.project_map.summary['modules']} Python module(s), "
                 f"{result.project_map.summary['classes']} class(es), "
                 f"{result.project_map.summary['functions']} function(s), "
-                f"and {result.project_map.summary['calls']} call site(s)."
+                f"{result.project_map.summary['calls']} call site(s), "
+                f"{result.project_map.summary['dependency_edges']} internal import edge(s), "
+                f"{result.project_map.summary['cross_file_calls']} cross-file call(s), and "
+                f"{result.project_map.summary['circular_dependency_groups']} circular import group(s)."
             ),
         )
     except (OSError, ValueError, RuntimeError) as exc:

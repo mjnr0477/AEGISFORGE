@@ -527,5 +527,83 @@ class RepairTests(unittest.TestCase):
             self.assertEqual(recovered.returncode,0,recovered.stderr)
             self.assertIn("No interrupted repair transactions",recovered.stdout)
 
+
+    def test_recovery_dry_run_previews_restore_without_mutating_files_or_journal(self):
+        from aegisforge import repairs
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            first = root / "a.env"
+            second = root / "b.env"
+            first.write_text("DEBUG=true\\n", encoding="utf-8")
+            second.write_text("DEBUG=true\\n", encoding="utf-8")
+            proposals = propose_repairs(root)
+            real_replace = repairs._atomic_replace_file_at
+            calls = 0
+
+            def simulate_interruption(parent_fd, name, data, source_info, **kwargs):
+                nonlocal calls
+                calls += 1
+                if calls in {2, 3}:
+                    raise OSError("simulated interrupted batch")
+                return real_replace(parent_fd, name, data, source_info, **kwargs)
+
+            with patch(
+                "aegisforge.repairs._atomic_replace_file_at",
+                side_effect=simulate_interruption,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "rollback incomplete"):
+                    apply_repairs(root, proposals)
+
+            transaction_dir = root / ".aegisforge" / "transactions"
+            journals_before = sorted(path.read_bytes() for path in transaction_dir.glob("*.json"))
+            first_before = first.read_bytes()
+            second_before = second.read_bytes()
+
+            reports = repairs.inspect_repair_recovery(root)
+
+            self.assertEqual(len(reports), 1)
+            self.assertEqual(reports[0]["status"], "pending")
+            self.assertEqual(reports[0]["would_restore"], ["a.env"])
+            self.assertEqual(reports[0]["unchanged"], ["b.env"])
+            self.assertEqual(reports[0]["conflicts"], [])
+            self.assertEqual(first.read_bytes(), first_before)
+            self.assertEqual(second.read_bytes(), second_before)
+            self.assertEqual(
+                sorted(path.read_bytes() for path in transaction_dir.glob("*.json")),
+                journals_before,
+            )
+
+    def test_recovery_dry_run_detects_corrupt_backup_without_restoring(self):
+        from aegisforge import repairs
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "config.env"
+            source.write_text("DEBUG=true\\n", encoding="utf-8")
+            proposals = propose_repairs(root)
+            real_replace = repairs._atomic_replace_file_at
+            calls = 0
+
+            def simulate_interruption(parent_fd, name, data, source_info, **kwargs):
+                nonlocal calls
+                calls += 1
+                if calls in {2, 3}:
+                    raise OSError("simulated interrupted repair")
+                return real_replace(parent_fd, name, data, source_info, **kwargs)
+
+            with patch(
+                "aegisforge.repairs._atomic_replace_file_at",
+                side_effect=simulate_interruption,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "rollback incomplete"):
+                    apply_repairs(root, proposals)
+
+            backup = next((root / ".aegisforge" / "backups").rglob("config.env"))
+            backup.write_text("CORRUPTED\\n", encoding="utf-8")
+            reports = repairs.inspect_repair_recovery(root)
+            self.assertEqual(reports[0]["would_restore"], [])
+            self.assertEqual(reports[0]["conflicts"], ["config.env"])
+            self.assertIn("backup digest", reports[0]["conflict_reasons"]["config.env"])
+            self.assertEqual(source.read_text(encoding="utf-8"), "DEBUG=false\\n")
+
 if __name__ == "__main__":
     unittest.main()

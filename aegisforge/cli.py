@@ -104,7 +104,7 @@ def _run_doctor(args: argparse.Namespace) -> int:
 
     report = run_doctor()
     if args.format == "json":
-        sys.stdout.write(json.dumps(report.to_dict(), indent=2, ensure_ascii=False) + "\\n")
+        sys.stdout.write(json.dumps(report.to_dict(), indent=2, ensure_ascii=False) + "\n")
     else:
         print(f"AegisForge doctor — version {report.version}")
         for check in report.checks:

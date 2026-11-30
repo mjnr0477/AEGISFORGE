@@ -5,7 +5,7 @@
 - Added read-only project discovery for supported file inventories, language/manifest markers, likely entrypoints, and Python test suites.
 - Added a deterministic dependency-ordered engineering plan with clear read-only, approval-required, and unavailable task states.
 - Added a preview-first CLI test workflow; execution is limited to discovered Python standard-library unittest suites and requires the explicit --run flag.
-- Added process-group timeout handling, a reduced child environment, and a 64 KiB output limit for test runs. Project tests remain unsandboxed and execute with the current user's permissions.
+- Added timeout handling (process-group termination on POSIX, direct-child termination on Windows), a reduced child environment, and a 64 KiB output limit for test runs. Project tests remain unsandboxed and execute with the current user's permissions.
 - Registered project discovery, engineering planning, and approval-gated test execution in the local tool catalog.
 - Hardened repair backups against symlinked custom backup paths and pre-existing backup destinations.
 - Added regression tests for discovery, plan output, approval boundaries, test success/failure, timeout/output limits, and backup symlink escapes.

@@ -443,7 +443,7 @@ def run_python_tests(
         status = "timed_out"
     elif output_limit_reached.is_set():
         status = "output_limit"
-    elif re.search(r"^Ran 0 tests?\b", rendered_output, re.MULTILINE):
+    elif "Ran 0 tests" in rendered_output:
         status = "no_tests"
     elif return_code == 0:
         status = "passed"

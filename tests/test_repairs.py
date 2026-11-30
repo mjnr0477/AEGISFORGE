@@ -151,6 +151,36 @@ class RepairTests(unittest.TestCase):
             self.assertEqual(source.read_text(encoding="utf-8"), "DEBUG=true\n")
             self.assertEqual(list(Path(outside).iterdir()), [])
 
+    def test_atomic_replace_does_not_follow_last_moment_target_symlink(self):
+        with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryDirectory() as outside:
+            root = Path(temp)
+            source = root / "config.env"
+            source.write_text("DEBUG=true\n", encoding="utf-8")
+            outside_source = Path(outside) / "config.env"
+            outside_source.write_text("KEEP=outside\n", encoding="utf-8")
+            proposals = propose_repairs(root)
+            real_rename = __import__("os").rename
+            injected = False
+
+            def swap_target_then_rename(src, dst, *, src_dir_fd=None, dst_dir_fd=None):
+                nonlocal injected
+                if not injected:
+                    __import__("os").unlink(dst, dir_fd=dst_dir_fd)
+                    __import__("os").symlink(outside_source, dst, dir_fd=dst_dir_fd)
+                    injected = True
+                return real_rename(
+                    src, dst, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd
+                )
+
+            with patch("aegisforge.repairs.os.rename", side_effect=swap_target_then_rename):
+                backups = apply_repairs(root, proposals)
+
+            self.assertTrue(injected)
+            self.assertEqual(source.read_text(encoding="utf-8"), "DEBUG=false\n")
+            self.assertFalse(source.is_symlink())
+            self.assertEqual(outside_source.read_text(encoding="utf-8"), "KEEP=outside\n")
+            self.assertEqual(len(backups), 1)
+
     def test_repair_rejects_source_file_swapped_for_symlink(self):
         with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryDirectory() as outside:
             root = Path(temp)

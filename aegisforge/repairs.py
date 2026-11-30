@@ -394,6 +394,20 @@ MAX_REPAIR_JOURNAL_BYTES = 16 * 1024 * 1024
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Build a JSON object while rejecting ambiguous duplicate keys."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON object key: {key}")
+        result[key] = value
+    return result
+
+
+def _loads_repair_journal(raw: bytes) -> Any:
+    """Decode a transaction journal with duplicate-key rejection at every depth."""
+    return json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_json_object)
+
 
 def _write_json_file_at(parent_fd: int, name: str, payload: dict[str, Any]) -> None:
     """Persist a bounded transaction manifest using an exclusive temp + rename."""
@@ -546,7 +560,7 @@ def _journal_is_committed(parent_fd: int, filename: str) -> bool:
         raw, _info = _read_regular_file_at(
             parent_fd, filename, MAX_REPAIR_JOURNAL_BYTES
         )
-        data = json.loads(raw.decode("utf-8"))
+        data = _loads_repair_journal(raw)
         return isinstance(data, dict) and data.get("phase") == "committed"
     except (OSError, ValueError, UnicodeError, json.JSONDecodeError, RecursionError):
         return False
@@ -594,8 +608,8 @@ def recover_repairs(target: str | Path) -> list[dict[str, Any]]:
                 transactions_fd, filename, MAX_REPAIR_JOURNAL_BYTES
             )
             try:
-                journal = json.loads(raw.decode("utf-8"))
-            except (UnicodeError, json.JSONDecodeError, RecursionError) as exc:
+                journal = _loads_repair_journal(raw)
+            except (UnicodeError, ValueError, RecursionError) as exc:
                 raise RuntimeError(f"invalid repair transaction journal: {filename}") from exc
             backup_parts, entries, phase = _validate_journal(journal, transaction_id)
             if phase == "committed":
@@ -768,8 +782,8 @@ def inspect_repair_recovery(target: str | Path) -> list[dict[str, Any]]:
                 transactions_fd, filename, MAX_REPAIR_JOURNAL_BYTES
             )
             try:
-                journal = json.loads(raw.decode("utf-8"))
-            except (UnicodeError, json.JSONDecodeError, RecursionError) as exc:
+                journal = _loads_repair_journal(raw)
+            except (UnicodeError, ValueError, RecursionError) as exc:
                 raise RuntimeError(
                     f"invalid repair transaction journal: {filename}"
                 ) from exc

@@ -2,6 +2,10 @@
 
 AegisForge v0.5.0 is a local-first static security workbench, Python source mapper, conservative source-to-sink analyzer, and deterministic mission runner. It has no external model API, telemetry endpoint, or cloud runtime requirement.
 
+## Controlled engineering trial engine
+
+The controlled-trial engine evaluates a declarative replacement plan against a stable temporary copy of a project. A plan contains only a schema version and bounded replacement entries (relative POSIX path, expected SHA-256 of the original bytes, and replacement text); unknown fields, duplicate JSON keys/paths, traversal, stale hashes, symlinks, oversized inputs, and unsupported files are rejected. The engine scans the snapshot before and after applying replacements, compares finding deltas, and classifies the candidate as accepted, review, rejected, or no_changes. Candidate project code and shell commands are never executed, and the original project is never modified. Built-in conservative repair proposals can be converted into the same hash-checked plan format. This is static analysis, not a functional test or proof of exploitability; accepted candidates still require human review and explicit application.
+
 ## Product integration check
 
 The `aegisforge doctor` command performs read-only installation checks across the runtime, packaged browser assets, explicit local tool registry, default-deny authority kernel, and scanner-to-project-map pipeline. Its end-to-end probe creates a disposable temporary project, scans and maps one inert Python file, and removes the temporary directory on exit. It does not inspect or modify the user's selected project, execute scanned source, create approval tokens, or contact external services. The command returns a machine-readable JSON report when requested and exits nonzero if any required subsystem check fails.

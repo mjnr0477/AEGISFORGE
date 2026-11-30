@@ -70,7 +70,7 @@ aegisforge authority check --policy ./authority-policy.json \
 aegisforge authority audit --audit-log ./.aegisforge/authority.jsonl
 ~~~
 
-Baseline comparison reports new, known, and resolved findings. Repair mode previews supported changes by default; --apply is explicit, writes backups under .aegisforge/backups, rescans the project, and restores originals if the targeted finding remains.
+Baseline comparison reports new, known, and resolved findings. Repair mode previews supported changes by default; --apply is explicit, creates exclusive backups under .aegisforge/backups, writes through descriptor-relative temporary files and atomic replacement, rescans the project, and restores originals only when the target still matches the repair's output. Mutation fails closed on platforms without the required descriptor-relative filesystem support.
 
 The mission runner is a deterministic local workflow engine, not a general AI model. It maps the Python structure, scans the project, prepares supported repair proposals, and pauses for approval before any file changes. Its report separates built-in repair proposals from findings that still need manual security review. If a mission fails or becomes incomplete, it returns all remaining findings to the manual-review list. --apply-supported-repairs is the explicit approval switch; the mission then runs a fresh verification scan.
 

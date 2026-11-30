@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.5.0 — scoped authority kernel
+- Scanner traversal errors now make a scan explicitly incomplete instead of silently omitting unreadable directories.
 - Added controlled engineering trials that evaluate hash-checked replacement plans in disposable project snapshots without executing candidate code or modifying the source project.
 - Added a read-only `aegisforge doctor` command and cross-component smoke checks for installation, browser assets, tool registration, default-deny authority, scanning, and project mapping.
 - Added `repair --recover --dry-run` to inspect pending transactions and verify backup digests under a shared project lock without restoring files or deleting journals.

@@ -1,6 +1,8 @@
 # Changelog
 
 ## 0.5.0 — scoped authority kernel
+- Authority audit-ledger parsing now rejects duplicate JSON keys, including nested event fields, before validating the hash chain.
+- Authority policy loading now rejects duplicate JSON keys, non-regular files, oversized inputs, concurrent read changes, and grant lists above the configured limit.
 - Scanner traversal errors now make a scan explicitly incomplete instead of silently omitting unreadable directories.
 - Added controlled engineering trials that evaluate hash-checked replacement plans in disposable project snapshots without executing candidate code or modifying the source project.
 - Added a read-only `aegisforge doctor` command and cross-component smoke checks for installation, browser assets, tool registration, default-deny authority, scanning, and project mapping.

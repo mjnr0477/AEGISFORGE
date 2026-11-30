@@ -620,5 +620,47 @@ class RepairTests(unittest.TestCase):
             self.assertEqual(source.read_text(encoding="utf-8"), "DEBUG=false\n")
             self.assertEqual(second.read_text(encoding="utf-8"), "DEBUG=true\n")
 
+
+    def test_recovery_rejects_duplicate_json_object_keys(self):
+        from aegisforge import repairs
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            transaction_id = "d" * 32
+            transaction_dir = root / ".aegisforge" / "transactions"
+            transaction_dir.mkdir(parents=True)
+            raw = (
+                '{"version":1,"transaction_id":"' + transaction_id + '",'
+                '"phase":"pending","phase":"committed",'
+                '"backup_root":".aegisforge/backups/' + transaction_id + '",'
+                '"entries":[{"path":"config.env","original_sha256":"' + "a" * 64
+                + '","replacement_sha256":"' + "b" * 64 + '"}]}'
+            )
+            (transaction_dir / f"{transaction_id}.json").write_text(
+                raw, encoding="utf-8"
+            )
+
+            with self.assertRaisesRegex(
+                RuntimeError, "invalid repair transaction journal"
+            ):
+                recover_repairs(root)
+
+            journal = transaction_dir / f"{transaction_id}.json"
+            self.assertTrue(journal.is_file())
+            self.assertEqual(journal.read_text(encoding="utf-8"), raw)
+
+            root_fd = repairs._open_directory_chain(root)
+            transactions_fd = repairs._open_relative_directory(
+                root_fd, (".aegisforge", "transactions")
+            )
+            try:
+                self.assertFalse(
+                    repairs._journal_is_committed(
+                        transactions_fd, f"{transaction_id}.json"
+                    )
+                )
+            finally:
+                os.close(transactions_fd)
+                os.close(root_fd)
+
 if __name__ == "__main__":
     unittest.main()

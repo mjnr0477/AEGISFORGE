@@ -280,7 +280,7 @@ def build_repair_plan(target: str | Path) -> dict[str, Any] | None:
     for proposal in proposals:
         relative = _safe_relative_path(proposal.path)
         source_path = root.joinpath(*PurePosixPath(relative).parts)
-        raw = _read_regular_bytes(source_path, MAX_FILE_BYTES)
+        raw = _read_regular_bytes(source_path, MAX_FILE_BYTES, root=root)
         try:
             original = raw.decode("utf-8")
         except UnicodeDecodeError as exc:

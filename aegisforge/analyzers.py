@@ -186,6 +186,78 @@ def analyze_text(text: str, rel_path: str) -> list[Finding]:
         findings.extend(_terraform_ingress_findings(text, rel_path))
     return findings
 
+def _python_scope_bound_names(scope: ast.AST) -> set[str]:
+    """Collect names bound in one function/class/lambda scope, excluding nested scopes."""
+    bound: set[str] = set()
+    global_names: set[str] = set()
+    nonlocal_names: set[str] = set()
+
+    def visit(node: ast.AST) -> None:
+        if isinstance(node, ast.Name):
+            if isinstance(node.ctx, (ast.Store, ast.Del)):
+                bound.add(node.id)
+            return
+        if isinstance(node, ast.arg):
+            bound.add(node.arg)
+            return
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            if node is not scope:
+                bound.add(node.name)
+                return
+            for statement in node.body:
+                visit(statement)
+            return
+        if isinstance(node, ast.Lambda):
+            if node is scope:
+                visit(node.body)
+            return
+        if isinstance(node, ast.Import):
+            for item in node.names:
+                bound.add(item.asname or item.name.split(".", 1)[0])
+            return
+        if isinstance(node, ast.ImportFrom):
+            for item in node.names:
+                if item.name != "*":
+                    bound.add(item.asname or item.name)
+            return
+        if isinstance(node, ast.Global):
+            global_names.update(node.names)
+            return
+        if isinstance(node, ast.Nonlocal):
+            nonlocal_names.update(node.names)
+            return
+        if isinstance(node, ast.ExceptHandler):
+            if node.name:
+                bound.add(node.name)
+            if node.type:
+                visit(node.type)
+            for statement in node.body:
+                visit(statement)
+            return
+        for child in ast.iter_child_nodes(node):
+            visit(child)
+
+    arguments = getattr(scope, "args", None)
+    if arguments is not None:
+        for argument in (
+            *arguments.posonlyargs,
+            *arguments.args,
+            *arguments.kwonlyargs,
+        ):
+            visit(argument)
+        if arguments.vararg:
+            visit(arguments.vararg)
+        if arguments.kwarg:
+            visit(arguments.kwarg)
+    body = getattr(scope, "body", None)
+    if isinstance(body, list):
+        for statement in body:
+            visit(statement)
+    elif isinstance(body, ast.AST):
+        visit(body)
+    return bound - global_names - nonlocal_names
+
+
 class _PythonVisitor(ast.NodeVisitor):
     def __init__(self, path: str, lines: list[str]):
         self.path, self.lines, self.findings = path, lines, []
@@ -207,10 +279,22 @@ class _PythonVisitor(ast.NodeVisitor):
         return replacement + (dot + rest if dot else "")
     def _visit_scoped(self, node: ast.AST) -> None:
         previous_aliases = self.aliases.copy()
+        bound_names = _python_scope_bound_names(node)
+        self.aliases = {
+            name: value for name, value in previous_aliases.items()
+            if name not in bound_names
+        }
         try:
             self.generic_visit(node)
         finally:
             self.aliases = previous_aliases
+
+    def visit_Lambda(self, node: ast.Lambda) -> None:
+        self._visit_scoped(node)
+
+    def visit_Name(self, node: ast.Name) -> None:
+        if isinstance(node.ctx, (ast.Store, ast.Del)):
+            self.aliases.pop(node.id, None)
     def visit_Import(self, node: ast.Import) -> None:
         for item in node.names:
             if item.asname:

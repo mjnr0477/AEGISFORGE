@@ -87,19 +87,71 @@ class RepairTests(unittest.TestCase):
             proposals=propose_repairs(root)
             real_read=repairs.read_source_file
             calls=0
-            def fail_on_second_write_check(path, max_bytes=1_000_000, *, root=None):
+            def fail_on_second_write_check(parent_fd, name, max_bytes=1_000_000):
                 nonlocal calls
                 calls+=1
                 # Two reads validate the original snapshots; the third checks a.env
                 # immediately before writing; the fourth fails before b.env is written.
                 if calls==4:
                     raise ValueError("simulated file grew beyond the read limit")
-                return real_read(path,max_bytes,root=root)
-            with patch("aegisforge.repairs.read_source_file",side_effect=fail_on_second_write_check):
+                return real_read(parent_fd,name,max_bytes)
+            real_read=repairs._read_regular_file_at
+            with patch("aegisforge.repairs._read_regular_file_at",side_effect=fail_on_second_write_check):
                 with self.assertRaisesRegex(ValueError,"grew beyond the read limit"):
                     apply_repairs(root,proposals)
             self.assertEqual(first.read_text(encoding="utf-8"),original_first)
             self.assertEqual(second.read_text(encoding="utf-8"),original_second)
+
+    def test_repair_refuses_directory_swapped_for_symlink_before_apply(self):
+        with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryDirectory() as outside:
+            root=Path(temp)
+            package=root/"package"
+            package.mkdir()
+            source=package/"config.env"
+            source.write_text("DEBUG=true\\n",encoding="utf-8")
+            outside_source=Path(outside)/"config.env"
+            outside_source.write_text("KEEP=outside\\n",encoding="utf-8")
+            proposals=propose_repairs(root)
+            package.rename(root/"package-original")
+            try:
+                package.symlink_to(Path(outside),target_is_directory=True)
+            except (OSError,NotImplementedError):
+                self.skipTest("directory symlinks are unavailable on this platform")
+            with self.assertRaisesRegex(RuntimeError,"unsafe directory component"):
+                apply_repairs(root,proposals)
+            self.assertEqual(outside_source.read_text(encoding="utf-8"),"KEEP=outside\\n")
+            self.assertFalse((root/".aegisforge").exists())
+
+    def test_repair_refuses_symlinked_backup_subdirectory(self):
+        with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryDirectory() as outside:
+            root=Path(temp)
+            package=root/"package"
+            package.mkdir()
+            source=package/"config.env"
+            source.write_text("DEBUG=true\\n",encoding="utf-8")
+            backup_root=root/"backups"
+            backup_root.mkdir()
+            (backup_root/"package").symlink_to(Path(outside),target_is_directory=True)
+            with self.assertRaisesRegex(RuntimeError,"unsafe directory component"):
+                apply_repairs(root,propose_repairs(root),backup_root)
+            self.assertEqual(source.read_text(encoding="utf-8"),"DEBUG=true\\n")
+            self.assertEqual(list(Path(outside).iterdir()),[])
+
+    def test_rollback_refuses_to_overwrite_concurrent_target_change(self):
+        from aegisforge import repairs
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp)
+            source=root/"config.env"
+            source.write_text("DEBUG=true\\n",encoding="utf-8")
+            proposals=propose_repairs(root)
+            def concurrent_change(_root):
+                source.write_text("KEEP=concurrent\\n",encoding="utf-8")
+                from aegisforge.models import ScanResult
+                return ScanResult(str(root),1,0,[],["simulated verification failure"])
+            with patch("aegisforge.repairs.scan_directory",side_effect=concurrent_change):
+                with self.assertRaisesRegex(RuntimeError,"rollback incomplete"):
+                    apply_repairs(root,proposals)
+            self.assertEqual(source.read_text(encoding="utf-8"),"KEEP=concurrent\\n")
 
     def test_rejects_stale_proposal(self):
         with tempfile.TemporaryDirectory() as temp:

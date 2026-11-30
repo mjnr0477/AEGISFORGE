@@ -282,6 +282,7 @@ def _atomic_replace_file_at(
     source_info: os.stat_result,
     *,
     expected_info: os.stat_result | None = None,
+    expected_bytes: bytes | None = None,
 ) -> os.stat_result:
     """Write and fsync a sibling temp file, then atomically replace by dirfd."""
     flags = (
@@ -311,12 +312,13 @@ def _atomic_replace_file_at(
     else:
         os.close(fd)
     try:
-        current_info = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+        current_bytes, current_info = _read_regular_file_at(parent_fd, name)
         expected = expected_info or source_info
         if (
             not stat.S_ISREG(current_info.st_mode)
             or (current_info.st_dev, current_info.st_ino)
             != (expected.st_dev, expected.st_ino)
+            or (expected_bytes is not None and current_bytes != expected_bytes)
         ):
             raise RuntimeError("repair target changed before atomic replacement")
         os.rename(
@@ -459,6 +461,7 @@ def apply_repairs(
                 item["name"],
                 item["replacement_bytes"],
                 original_info,
+                expected_bytes=item["original_bytes"],
             )
             item["replacement_info"] = replacement_info
             written.append(item)
@@ -503,6 +506,7 @@ def apply_repairs(
                     item["original_bytes"],
                     item["original_info"],
                     expected_info=replacement_info,
+                    expected_bytes=item["replacement_bytes"],
                 )
                 os.fsync(item["parent_fd"])
             except (OSError, RuntimeError, ValueError) as rollback_error:

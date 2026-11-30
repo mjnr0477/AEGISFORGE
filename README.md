@@ -76,6 +76,9 @@ aegisforge repair ./my-project --recover
 aegisforge tools --format json
 aegisforge mission audit ./my-project --format json
 aegisforge mission audit ./my-project --apply-supported-repairs
+aegisforge plan ./my-project
+aegisforge test ./my-project
+aegisforge test ./my-project --run
 aegisforge mission trial ./my-project
 aegisforge mission trial ./my-project --plan trial.json --format json
 
@@ -91,6 +94,20 @@ Baseline comparison reports new, known, and resolved findings. Repair mode previ
 The mission runner is a deterministic local workflow engine, not a general AI model. It maps the Python structure, scans the project, prepares supported repair proposals, and pauses for approval before any file changes. Its report separates built-in repair proposals from findings that still need manual security review. If a mission fails or becomes incomplete, it returns all remaining findings to the manual-review list. --apply-supported-repairs is the explicit approval switch; the mission then runs a fresh verification scan.
 
 A scan returns exit code 1 when a finding meets the selected --fail-on threshold (high by default), 0 when no threshold is met, and 2 for an operational error or incomplete scan. Mission runs return 2 when the workflow fails or cannot complete its scan.
+
+### Engineering plans and guarded test execution
+
+Project discovery inventories bounded supported files, language and manifest markers, likely entrypoints, and recognized Python unittest suites without importing or executing project code. The planner produces a deterministic dependency-ordered task list and marks any test-execution task as approval-required.
+
+~~~bash
+aegisforge plan ./my-project
+aegisforge plan ./my-project --format json
+aegisforge test ./my-project
+aegisforge test ./my-project --test-id python-unittest-tests
+aegisforge test ./my-project --run
+~~~
+
+The test command previews discovered standard-library `unittest` suites by default. `--run` is an explicit instruction to execute the selected project tests; multiple suites require `--test-id`. Execution has a 1–300 second timeout, a 64 KiB output cap, a reduced child environment, and process-group cleanup on POSIX. **This is not a sandbox:** tests run with the current user's filesystem and network permissions and can cause side effects. Only run tests from projects you own or trust. When invoked through the autonomous local tool registry, execution additionally requires the `project.test.execute` capability, an exact project-scope grant, and a one-time approval token issued after host-authenticated consent.
 
 ### Controlled engineering trials
 

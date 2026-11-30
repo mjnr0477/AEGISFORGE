@@ -175,7 +175,7 @@ When an audit path is configured (and always for the CLI), approvals and authori
 - Evidence is redacted before it enters reports.
 - A clean report is not a security certification. Validate findings in context.
 
-See [SECURITY.md](SECURITY.md), [DESIGN.md](DESIGN.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and the [adapter engineering contract](docs/ADAPTERS.md).
+See [SECURITY.md](SECURITY.md), [DESIGN.md](DESIGN.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and the [adapter engineering contract](docs/ADAPTERS.md). See the [0.5.0 integration acceptance checklist](docs/RELEASE_ACCEPTANCE.md) for end-to-end verification and release boundaries.
 
 ## Development
 

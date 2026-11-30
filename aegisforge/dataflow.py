@@ -243,6 +243,8 @@ class _FlowVisitor(ast.NodeVisitor):
 
     def _assign_target(self, target: ast.AST, origins: set[int]) -> None:
         if isinstance(target, ast.Name):
+            # A local assignment shadows an imported module/function alias.
+            self.aliases.pop(target.id, None)
             if origins:
                 self.tainted_names.add(target.id)
                 self.taint_sources[target.id] = set(origins)
@@ -317,7 +319,12 @@ class _FlowVisitor(ast.NodeVisitor):
         previous_returns = self.return_origins
         previous_flows = self.sink_flows
         previous_shadowed_summaries = self.shadowed_summaries
-        self.shadowed_summaries = _local_binding_names(node)
+        local_bindings = _local_binding_names(node)
+        self.shadowed_summaries = local_bindings
+        self.aliases = {
+            name: value for name, value in previous_aliases.items()
+            if name not in local_bindings
+        }
         self.tainted_names = set()
         self.taint_sources = {}
         self.return_origins = set()
@@ -456,8 +463,12 @@ def _summarize_function(
     summaries: dict[str, _FunctionSummary],
 ) -> _FunctionSummary:
     visitor = _FlowVisitor(source, relative_path, summaries)
-    visitor.shadowed_summaries = _local_binding_names(function)
-    visitor.aliases.update(module_aliases)
+    local_bindings = _local_binding_names(function)
+    visitor.shadowed_summaries = local_bindings
+    visitor.aliases.update({
+        name: value for name, value in module_aliases.items()
+        if name not in local_bindings
+    })
     parameters = _function_parameters(function)
     visitor.tainted_names.update(parameters)
     visitor.taint_sources.update({

@@ -429,6 +429,10 @@ def run_python_tests(
         _kill_process_tree(process)
         return_code = process.wait(timeout=5)
     reader.join(timeout=2)
+    try:
+        process.stdout.close()
+    except OSError:
+        pass
     duration = max(0.0, time.monotonic() - monotonic_start)
     finished = datetime.now(timezone.utc)
     if timed_out:

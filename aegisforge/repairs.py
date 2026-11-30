@@ -398,6 +398,32 @@ def _remove_tree_at(parent_fd: int, name: str) -> None:
     os.fsync(parent_fd)
 
 
+def _cleanup_recovery_backup(root_fd: int, transaction_id: str) -> None:
+    """Remove one private recovery backup tree and its empty parent if possible."""
+    aegis_fd = _open_relative_directory(root_fd, (".aegisforge",))
+    try:
+        try:
+            recovery_fd = os.open("recovery", _directory_flags(), dir_fd=aegis_fd)
+        except FileNotFoundError:
+            return
+        try:
+            try:
+                _remove_tree_at(recovery_fd, transaction_id)
+            except FileNotFoundError:
+                pass
+            os.fsync(recovery_fd)
+        finally:
+            os.close(recovery_fd)
+        try:
+            os.rmdir("recovery", dir_fd=aegis_fd)
+            os.fsync(aegis_fd)
+        except OSError:
+            # Other pending transactions may still own entries in this directory.
+            pass
+    finally:
+        os.close(aegis_fd)
+
+
 def _validate_journal(journal: Any, transaction_id: str) -> tuple[tuple[str, ...], list[dict[str, str]]]:
     if not isinstance(journal, dict) or journal.get("version") != 1:
         raise RuntimeError(f"unsupported repair transaction journal: {transaction_id}")
@@ -612,6 +638,7 @@ def apply_repairs(
     written: list[dict[str, Any]] = []
     journal_created = False
     recovery_is_user_backup = backup_dir is None
+    recovery_created = False
     backup_root: Path
     recovery_backup_root: Path
     try:
@@ -683,6 +710,7 @@ def apply_repairs(
             try:
                 os.mkdir(transaction_id, 0o700, dir_fd=recovery_parent_fd)
                 os.fsync(recovery_parent_fd)
+                recovery_created = True
                 recovery_fd = os.open(transaction_id, _directory_flags(), dir_fd=recovery_parent_fd)
             finally:
                 os.close(recovery_parent_fd)
@@ -789,14 +817,8 @@ def apply_repairs(
             if recovery_fd is not None:
                 os.close(recovery_fd)
                 recovery_fd = None
-            recovery_parent_fd = _open_relative_directory(
-                root_fd, (".aegisforge", "recovery")
-            )
-            try:
-                _remove_tree_at(recovery_parent_fd, transaction_id)
-            finally:
-                os.close(recovery_parent_fd)
-                recovery_parent_fd = None
+            _cleanup_recovery_backup(root_fd, transaction_id)
+            recovery_created = False
         return backups
     except BaseException as original_error:
         rollback_errors: list[str] = []
@@ -840,18 +862,13 @@ def apply_repairs(
             except OSError:
                 # Keep the durable record if it cannot be safely removed.
                 pass
-        if not recovery_is_user_backup and not journal_created:
+        if recovery_created and not journal_created:
             try:
                 if recovery_fd is not None:
                     os.close(recovery_fd)
                     recovery_fd = None
-                cleanup_parent_fd = _open_relative_directory(
-                    root_fd, (".aegisforge", "recovery")
-                )
-                try:
-                    _remove_tree_at(cleanup_parent_fd, transaction_id)
-                finally:
-                    os.close(cleanup_parent_fd)
+                _cleanup_recovery_backup(root_fd, transaction_id)
+                recovery_created = False
             except OSError:
                 pass
         raise

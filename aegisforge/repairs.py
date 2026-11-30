@@ -168,9 +168,15 @@ def _acquire_repair_lock(root_fd: int) -> int:
         lock_fd = os.open("repair.lock", flags, 0o600, dir_fd=aegis_fd)
         try:
             info = os.fstat(lock_fd)
-            if not stat.S_ISREG(info.st_mode):
-                raise RuntimeError("repair lock path is not a regular file")
-            os.fchmod(lock_fd, 0o600)
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or info.st_nlink != 1
+                or (hasattr(os, "getuid") and info.st_uid != os.getuid())
+                or (stat.S_IMODE(info.st_mode) & 0o077)
+            ):
+                raise RuntimeError(
+                    "repair lock must be a private, single-link regular file owned by this user"
+                )
             os.fsync(aegis_fd)
             fcntl.flock(lock_fd, fcntl.LOCK_EX)
             return lock_fd

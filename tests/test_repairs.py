@@ -90,9 +90,9 @@ class RepairTests(unittest.TestCase):
             def fail_on_second_write_check(parent_fd, name, max_bytes=1_000_000):
                 nonlocal calls
                 calls+=1
-                # Two reads validate the original snapshots; the third checks a.env
-                # immediately before writing; the fourth fails before b.env is written.
-                if calls==4:
+                # Two reads validate the original snapshots, two more check a.env
+                # immediately before replacement, and the fifth blocks b.env.
+                if calls==5:
                     raise ValueError("simulated file grew beyond the read limit")
                 return real_read(parent_fd,name,max_bytes)
             real_read=repairs._read_regular_file_at

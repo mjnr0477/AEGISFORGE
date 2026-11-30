@@ -248,6 +248,29 @@ class RepairTests(unittest.TestCase):
                 apply_repairs(root,[proposal])
             self.assertEqual(source.read_text(encoding="utf-8"),original)
 
+    def test_repair_lock_rejects_hard_link_without_changing_source_permissions(self):
+        from aegisforge import repairs
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "source.txt"
+            source.write_text("do not change permissions\\n", encoding="utf-8")
+            aegis = root / ".aegisforge"
+            aegis.mkdir()
+            lock_path = aegis / "repair.lock"
+            try:
+                os.link(source, lock_path)
+            except (OSError, NotImplementedError):
+                self.skipTest("hard links are unavailable on this platform")
+            original_mode = source.stat().st_mode
+            root_fd = repairs._open_directory_chain(root)
+            try:
+                with self.assertRaisesRegex(RuntimeError, "private, single-link"):
+                    repairs._acquire_repair_lock(root_fd)
+            finally:
+                os.close(root_fd)
+            self.assertEqual(source.stat().st_mode, original_mode)
+            self.assertEqual(source.stat().st_nlink, 2)
+
     def test_repair_lock_serializes_project_mutations(self):
         from aegisforge import repairs
         if repairs.fcntl is None:

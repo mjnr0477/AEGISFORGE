@@ -192,6 +192,7 @@ def _open_relative_directory(parent_fd: int, parts: tuple[str, ...], *, create: 
                     raise
                 try:
                     os.mkdir(component, 0o700, dir_fd=fd)
+                    os.fsync(fd)
                 except FileExistsError:
                     pass
                 next_fd = os.open(component, _directory_flags(), dir_fd=fd)

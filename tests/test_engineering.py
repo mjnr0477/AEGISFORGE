@@ -198,7 +198,7 @@ class GuardedTestExecutionTests(unittest.TestCase):
             root = Path(temp)
             self._project_with_test(root, "import unittest\n")
             result = run_python_tests(root, approve_execution=True)
-        self.assertEqual(result.status, "no_tests")
+        self.assertEqual(result.status, "no_tests", f"runner output: {result.output} (return code: {result.return_code})")
         self.assertIn("Ran 0 tests", result.output)
 
     @unittest.skipUnless(os.name == "posix", "process-group cleanup is POSIX-specific")
@@ -221,7 +221,7 @@ class GuardedTestExecutionTests(unittest.TestCase):
             )
             result = run_python_tests(root, approve_execution=True)
             time.sleep(1.2)
-            self.assertEqual(result.status, "passed")
+            self.assertEqual(result.status, "passed", f"runner output: {result.output} (return code: {result.return_code})")
             self.assertFalse(marker.exists())
 
     def test_multiple_suites_require_a_test_id(self):

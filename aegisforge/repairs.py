@@ -761,7 +761,7 @@ def inspect_repair_recovery(target: str | Path) -> list[dict[str, Any]]:
         for filename in filenames:
             if not filename.endswith(".json"):
                 continue
-            if not re.fullmatch(r"[0-9a-f]{32}\\.json", filename):
+            if not re.fullmatch(r"[0-9a-f]{32}", filename[:-5]):
                 raise RuntimeError(f"unrecognized repair transaction journal name: {filename}")
             transaction_id = filename[:-5]
             raw, _journal_info = _read_regular_file_at(

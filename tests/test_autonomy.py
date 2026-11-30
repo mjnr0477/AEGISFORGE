@@ -93,7 +93,7 @@ class ToolRegistryTests(unittest.TestCase):
             self.assertEqual(result.status, "passed")
             self.assertTrue(marker.exists())
             self.assertEqual(marker.read_text(encoding="utf-8"), "1")
-            with self.assertRaises(ToolApprovalRequired):
+            with self.assertRaises(ToolPermissionError):
                 registry.call_authorized(
                     "run_python_tests", root,
                     authority=authority,

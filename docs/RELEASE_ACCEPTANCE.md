@@ -110,6 +110,7 @@ A release candidate must satisfy all of the following on the exact final commit:
 - Python unit suite passes on Python 3.10, 3.11, 3.12, and 3.13.
 - Browser JavaScript syntax validation passes.
 - Wheel packaging succeeds and includes all browser assets and the simulator console entry point.
+- The browser workbench version label matches the installed package version (`v0.5.0`).
 - The installed CLI reports its version.
 - `aegisforge doctor --format json` exits successfully.
 - `aegisforge-sim-demo` exits safely on non-interactive EOF without approving mutations.

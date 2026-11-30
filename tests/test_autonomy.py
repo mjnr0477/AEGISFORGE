@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from aegisforge.authority import AuthorityKernel, CapabilitySpec, Grant, DEFAULT_CAPABILITIES
 from aegisforge.autonomy import (
     ActionTool,
+    ToolApprovalRequired,
     ToolExecutionAuditError,
     ToolPermissionError,
     ToolRegistry,
@@ -20,6 +21,55 @@ class ToolRegistryTests(unittest.TestCase):
         registry=ToolRegistry()
         registry.register(ActionTool("read_project","Read-only example",lambda value:value.upper()))
         self.assertEqual(registry.call("read_project","hello"),"HELLO")
+
+    def test_project_test_execution_requires_exact_scope_and_one_time_approval(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            tests = root / "tests"
+            tests.mkdir()
+            marker = root / "executed.txt"
+            (tests / "test_project.py").write_text(
+                "import unittest\n"
+                "from pathlib import Path\n"
+                "class ProjectTest(unittest.TestCase):\n"
+                "    def test_writes_marker(self):\n"
+                f"        Path({str(marker)!r}).write_text('approved')\n",
+                encoding="utf-8",
+            )
+            resource = f"project:{root.resolve().as_posix()}"
+            now = datetime.now(timezone.utc)
+            authority = AuthorityKernel(
+                DEFAULT_CAPABILITIES,
+                [Grant("operator", "project.test.execute", resource, now + timedelta(minutes=5))],
+            )
+            registry = create_local_registry()
+            catalog = {item["name"]: item for item in registry.describe()}
+            self.assertFalse(catalog["discover_project"]["mutates"])
+            self.assertFalse(catalog["plan_engineering_work"]["mutates"])
+            self.assertTrue(catalog["run_python_tests"]["mutates"])
+            self.assertEqual(catalog["run_python_tests"]["capability"], "project.test.execute")
+
+            with self.assertRaises(ToolApprovalRequired):
+                registry.call_authorized(
+                    "run_python_tests", root,
+                    authority=authority, subject="operator",
+                )
+            self.assertFalse(marker.exists())
+
+            token = authority.issue_approval(
+                subject="operator",
+                capability="project.test.execute",
+                resource=resource,
+                approver="owner",
+            )
+            result = registry.call_authorized(
+                "run_python_tests", root,
+                authority=authority,
+                subject="operator",
+                approval_token=token,
+            )
+            self.assertEqual(result.status, "passed")
+            self.assertTrue(marker.exists())
 
     def test_legacy_call_never_authorizes_mutating_tools(self):
         calls = []

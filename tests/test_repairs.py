@@ -85,7 +85,6 @@ class RepairTests(unittest.TestCase):
             first.write_text(original_first,encoding="utf-8")
             second.write_text(original_second,encoding="utf-8")
             proposals=propose_repairs(root)
-            real_read=repairs.read_source_file
             calls=0
             def fail_on_second_write_check(parent_fd, name, max_bytes=1_000_000):
                 nonlocal calls
@@ -108,9 +107,9 @@ class RepairTests(unittest.TestCase):
             package=root/"package"
             package.mkdir()
             source=package/"config.env"
-            source.write_text("DEBUG=true\\n",encoding="utf-8")
+            source.write_text("DEBUG=true\n",encoding="utf-8")
             outside_source=Path(outside)/"config.env"
-            outside_source.write_text("KEEP=outside\\n",encoding="utf-8")
+            outside_source.write_text("KEEP=outside\n",encoding="utf-8")
             proposals=propose_repairs(root)
             package.rename(root/"package-original")
             try:
@@ -119,7 +118,7 @@ class RepairTests(unittest.TestCase):
                 self.skipTest("directory symlinks are unavailable on this platform")
             with self.assertRaisesRegex(RuntimeError,"unsafe directory component"):
                 apply_repairs(root,proposals)
-            self.assertEqual(outside_source.read_text(encoding="utf-8"),"KEEP=outside\\n")
+            self.assertEqual(outside_source.read_text(encoding="utf-8"),"KEEP=outside\n")
             self.assertFalse((root/".aegisforge").exists())
 
     def test_repair_refuses_symlinked_backup_subdirectory(self):
@@ -128,13 +127,13 @@ class RepairTests(unittest.TestCase):
             package=root/"package"
             package.mkdir()
             source=package/"config.env"
-            source.write_text("DEBUG=true\\n",encoding="utf-8")
+            source.write_text("DEBUG=true\n",encoding="utf-8")
             backup_root=root/"backups"
             backup_root.mkdir()
             (backup_root/"package").symlink_to(Path(outside),target_is_directory=True)
             with self.assertRaisesRegex(RuntimeError,"unsafe directory component"):
                 apply_repairs(root,propose_repairs(root),backup_root)
-            self.assertEqual(source.read_text(encoding="utf-8"),"DEBUG=true\\n")
+            self.assertEqual(source.read_text(encoding="utf-8"),"DEBUG=true\n")
             self.assertEqual(list(Path(outside).iterdir()),[])
 
     def test_rollback_refuses_to_overwrite_concurrent_target_change(self):
@@ -142,16 +141,16 @@ class RepairTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp)
             source=root/"config.env"
-            source.write_text("DEBUG=true\\n",encoding="utf-8")
+            source.write_text("DEBUG=true\n",encoding="utf-8")
             proposals=propose_repairs(root)
             def concurrent_change(_root):
-                source.write_text("KEEP=concurrent\\n",encoding="utf-8")
+                source.write_text("KEEP=concurrent\n",encoding="utf-8")
                 from aegisforge.models import ScanResult
                 return ScanResult(str(root),1,0,[],["simulated verification failure"])
             with patch("aegisforge.repairs.scan_directory",side_effect=concurrent_change):
                 with self.assertRaisesRegex(RuntimeError,"rollback incomplete"):
                     apply_repairs(root,proposals)
-            self.assertEqual(source.read_text(encoding="utf-8"),"KEEP=concurrent\\n")
+            self.assertEqual(source.read_text(encoding="utf-8"),"KEEP=concurrent\n")
 
     def test_rejects_stale_proposal(self):
         with tempfile.TemporaryDirectory() as temp:

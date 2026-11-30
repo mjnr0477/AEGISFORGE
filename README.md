@@ -51,7 +51,7 @@ aegisforge test ./my-project --run
 aegisforge test ./my-project --run --test-id python-unittest-tests --timeout 120 --format json
 ~~~
 
-The test command defaults to preview-only and prints the exact discovered command. The --run flag is the explicit execution approval. Version 0.5.0 executes only discovered Python standard-library unittest suites; other ecosystems are detected as project metadata but their package scripts are not executed. The runner avoids a shell, uses a reduced environment, terminates the process group on POSIX at timeout (and the direct child on Windows), and bounds captured output to 64 KiB. **This is not a sandbox:** an approved test suite runs as the current operating-system user and may read or change files, use available network access, or start subprocesses. Only execute tests from projects you trust.
+The test command defaults to preview-only and prints the exact discovered command. The --run flag is the explicit execution approval. Version 0.5.0 executes only discovered Python standard-library unittest suites; other ecosystems are detected as project metadata but their package scripts are not executed. The runner avoids a shell, uses a reduced environment, terminates the POSIX process group at timeout and cleans up group children after the test parent exits (Windows terminates the direct child only), and bounds captured output to 64 KiB. **This is not a sandbox:** an approved test suite runs as the current operating-system user and may read or change files, use available network access, or start subprocesses. Only execute tests from projects you trust.
 
 ### Local data-flow checks
 

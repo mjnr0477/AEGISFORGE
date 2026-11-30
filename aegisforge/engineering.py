@@ -169,7 +169,8 @@ def _test_root_for(relative: str) -> str:
     for index, part in enumerate(parts[:-1]):
         if part.lower() in PYTHON_TEST_DIRS:
             return Path(*parts[:index + 1]).as_posix()
-    return "."
+    parent = Path(relative).parent.as_posix()
+    return parent if parent != "." else "."
 
 
 def _build_test_commands(root: Path, test_files: list[str]) -> list[TestCommand]:

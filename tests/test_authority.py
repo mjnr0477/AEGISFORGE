@@ -367,6 +367,50 @@ class AuthorityKernelTests(unittest.TestCase):
             with self.assertRaisesRegex(AuditLogIntegrityError, "regular file"):
                 self.make_kernel(audit_path=path)
 
+    def test_audit_log_rejects_hard_links_before_appending(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "authority.jsonl"
+            linked = Path(folder) / "linked-data.txt"
+            kernel = self.make_kernel(audit_path=path)
+            kernel.authorize(
+                subject="operator",
+                capability="project.inspect",
+                resource="project:/repo-a",
+            )
+            original = path.read_bytes()
+            try:
+                os.link(path, linked)
+            except (OSError, NotImplementedError):
+                self.skipTest("hard links are unavailable")
+
+            with self.assertRaisesRegex(AuditLogIntegrityError, "hard link"):
+                kernel.authorize(
+                    subject="operator",
+                    capability="project.inspect",
+                    resource="project:/repo-a",
+                )
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(linked.read_bytes(), original)
+
+    def test_audit_log_rejects_group_or_world_readable_files(self):
+        if not hasattr(os, "chmod"):
+            self.skipTest("file permission changes are unavailable")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "authority.jsonl"
+            kernel = self.make_kernel(audit_path=path)
+            kernel.authorize(
+                subject="operator",
+                capability="project.inspect",
+                resource="project:/repo-a",
+            )
+            path.chmod(0o644)
+            with self.assertRaisesRegex(AuditLogIntegrityError, "permissions must be private"):
+                kernel.authorize(
+                    subject="operator",
+                    capability="project.inspect",
+                    resource="project:/repo-a",
+                )
+
     def test_append_refuses_to_exceed_audit_size_limit(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "audit.jsonl"

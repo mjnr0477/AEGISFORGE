@@ -30,6 +30,7 @@ class RepairProposal:
     original: str
     replacement: str
     diff: str
+    expected_sha256: str | None = None
 
 def _dotted_name(node: ast.AST) -> str:
     if isinstance(node, ast.Name):
@@ -885,6 +886,8 @@ def apply_repairs(
     target: str | Path,
     proposals: list[RepairProposal],
     backup_dir: str | Path | None = None,
+    *,
+    _controlled_edits: bool = False,
 ) -> list[Path]:
     """Apply repairs with durable recovery records and descriptor-relative writes.
 
@@ -951,14 +954,48 @@ def apply_repairs(
             if current != proposal.original:
                 raise RuntimeError(f"Source changed since preview: {proposal.path}")
             candidate = root.joinpath(*relative.parts)
-            expected = _repair_text(candidate, normalized, current)
-            if (
-                expected is None
-                or expected.rule_ids != proposal.rule_ids
-                or expected.replacement != proposal.replacement
-                or expected.diff != proposal.diff
-            ):
-                raise RuntimeError(f"Repair proposal is not a supported deterministic repair: {proposal.path}")
+            if _controlled_edits:
+                if proposal.rule_ids != ("AF-EDIT-001",):
+                    raise RuntimeError(f"Invalid controlled-edit proposal type: {proposal.path}")
+                if (
+                    not isinstance(proposal.expected_sha256, str)
+                    or len(proposal.expected_sha256) != 64
+                    or any(char not in "0123456789abcdef" for char in proposal.expected_sha256)
+                    or _sha256(raw) != proposal.expected_sha256
+                ):
+                    raise RuntimeError(f"Controlled edit is stale: SHA-256 changed for {proposal.path}")
+                if info_nlink := getattr(original_info, "st_nlink", 1):
+                    if info_nlink != 1:
+                        raise RuntimeError(f"Refusing hard-linked controlled-edit target: {proposal.path}")
+                if b"\\x00" in raw:
+                    raise RuntimeError(f"Refusing binary controlled-edit target: {proposal.path}")
+                try:
+                    original_text = raw.decode("utf-8")
+                    replacement_bytes = proposal.replacement.encode("utf-8")
+                except UnicodeError as exc:
+                    raise RuntimeError(f"Controlled edits require valid UTF-8 text: {proposal.path}") from exc
+                if original_text != proposal.original or not replacement_bytes or len(replacement_bytes) > MAX_FILE_BYTES:
+                    raise RuntimeError(f"Invalid controlled-edit content: {proposal.path}")
+                expected_diff = "".join(difflib.unified_diff(
+                    proposal.original.splitlines(keepends=True),
+                    proposal.replacement.splitlines(keepends=True),
+                    fromfile=f"a/{normalized}",
+                    tofile=f"b/{normalized}",
+                ))
+                if proposal.diff != expected_diff or proposal.original == proposal.replacement:
+                    raise RuntimeError(f"Controlled-edit diff/content mismatch: {proposal.path}")
+            else:
+                if proposal.expected_sha256 is not None:
+                    raise RuntimeError("expected_sha256 is reserved for controlled-edit proposals")
+                expected = _repair_text(candidate, normalized, current)
+                if (
+                    expected is None
+                    or expected.rule_ids != proposal.rule_ids
+                    or expected.replacement != proposal.replacement
+                    or expected.diff != proposal.diff
+                ):
+                    raise RuntimeError(f"Repair proposal is not a supported deterministic repair: {proposal.path}")
+                replacement_bytes = proposal.replacement.encode("utf-8")
             validated.append({
                 "path": candidate,
                 "name": relative.parts[-1],
@@ -967,7 +1004,7 @@ def apply_repairs(
                 "proposal": proposal,
                 "original_bytes": raw,
                 "original_info": original_info,
-                "replacement_bytes": proposal.replacement.encode("utf-8"),
+                "replacement_bytes": replacement_bytes,
             })
 
         if backup_dir is None:
@@ -1072,6 +1109,24 @@ def apply_repairs(
             item["replacement_info"] = replacement_info
             written.append(item)
             os.fsync(item["parent_fd"])
+
+        if _controlled_edits:
+            # Verify exact committed bytes and inode identities. A concurrent
+            # writer is never treated as a successful edit, and rollback will
+            # refuse to overwrite any third-party change.
+            for item in written:
+                actual_bytes, actual_info = _read_regular_file_at(
+                    item["parent_fd"], item["name"]
+                )
+                written_info = item["replacement_info"]
+                if (
+                    actual_bytes != item["replacement_bytes"]
+                    or (actual_info.st_dev, actual_info.st_ino)
+                    != (written_info.st_dev, written_info.st_ino)
+                ):
+                    raise RuntimeError(
+                        f"Controlled-edit post-write verification failed: {item['relative_path']}"
+                    )
 
         verification = scan_directory(root)
         remaining = [

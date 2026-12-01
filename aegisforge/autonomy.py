@@ -317,14 +317,12 @@ def _approved_test_handler(
 def _approved_edit_handler(
     target: str | Path,
     edits: Any,
-    backup_dir: str | Path | None = None,
 ):
-    """Registry adapter: a consumed Authority Kernel token authorizes the write."""
+    """Registry adapter: backups stay under the authorized project by default."""
     return apply_text_edits(
         target,
         edits,
         approved=True,
-        backup_dir=backup_dir,
     )
 
 

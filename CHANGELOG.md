@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0 — cross-ecosystem project discovery
+
+- Added bounded, read-only project discovery for Python, JavaScript/TypeScript, Rust, Go, Java/Kotlin, Dart/Flutter, PHP, Ruby, and .NET manifests.
+- Identifies common entrypoints, test directories, CI workflows, container files, and infrastructure folders.
+- Reads only bounded package.json metadata and reports script names without executing scripts.
+- Added the `aegisforge inspect` CLI command and registered discovery as a read-only local tool.
+- Preserves symlink rejection, dependency/build-directory exclusions, file/depth limits, and explicit warnings.
+
 ## 0.1.7 — repository bootstrap
 
 - Added Python package metadata and module/console entry points.

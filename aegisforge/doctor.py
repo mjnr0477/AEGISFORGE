@@ -76,11 +76,13 @@ def run_doctor() -> DoctorReport:
             "propose_repairs",
             "trial_repairs",
             "apply_supported_repairs",
+            "preview_text_edits",
+            "apply_text_edits",
         }
         valid = (
             names == expected
             and all(item.get("capability") and item.get("scope_bound") for item in catalog)
-            and sum(bool(item["mutates"]) for item in catalog) == 2
+            and sum(bool(item["mutates"]) for item in catalog) == 3
         )
         checks.append(DoctorCheck(
             "local_tool_registry",

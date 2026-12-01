@@ -55,11 +55,9 @@ class ControlledEditAuthorityTests(unittest.TestCase):
                 )
             self.assertEqual(source.read_text(encoding="utf-8"), original)
 
+            binding = registry.authorization_request("apply_text_edits", root, edit)
             token = authority.issue_approval(
-                subject="operator",
-                capability="project.edit.apply",
-                resource=resource,
-                approver="owner",
+                subject="operator", approver="owner", **binding,
             )
 
             with self.assertRaises(ToolPermissionError):
@@ -72,6 +70,18 @@ class ControlledEditAuthorityTests(unittest.TestCase):
                     approval_token=token,
                 )
             self.assertEqual(other_source.read_text(encoding="utf-8"), original)
+
+            substituted_edit = [{**edit[0], "replace": "value = 3"}]
+            with self.assertRaisesRegex(ToolPermissionError, "approval_request_mismatch"):
+                registry.call_authorized(
+                    "apply_text_edits",
+                    root,
+                    substituted_edit,
+                    authority=authority,
+                    subject="operator",
+                    approval_token=token,
+                )
+            self.assertEqual(source.read_text(encoding="utf-8"), original)
 
             registry.call_authorized(
                 "apply_text_edits",

@@ -6,6 +6,7 @@ from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 from aegisforge.authority import AuthorityKernel, CapabilitySpec, Grant, DEFAULT_CAPABILITIES
+from aegisforge.repairs import propose_repairs
 from aegisforge.autonomy import (
     ActionTool,
     ToolApprovalRequired,
@@ -57,11 +58,11 @@ class ToolRegistryTests(unittest.TestCase):
                 )
             self.assertFalse(marker.exists())
 
+            binding = registry.authorization_request("run_python_tests", root)
             token = authority.issue_approval(
                 subject="operator",
-                capability="project.test.execute",
-                resource=resource,
                 approver="owner",
+                **binding,
             )
             other_root = Path(other_temp)
             other_tests = other_root / "tests"
@@ -83,6 +84,16 @@ class ToolRegistryTests(unittest.TestCase):
                     approval_token=token,
                 )
             self.assertFalse(other_marker.exists())
+
+            with self.assertRaisesRegex(ToolPermissionError, "approval_request_mismatch"):
+                registry.call_authorized(
+                    "run_python_tests", root,
+                    timeout_seconds=1,
+                    authority=authority,
+                    subject="operator",
+                    approval_token=token,
+                )
+            self.assertFalse(marker.exists())
 
             result = registry.call_authorized(
                 "run_python_tests", root,
@@ -209,9 +220,9 @@ class ToolRegistryTests(unittest.TestCase):
                 "repair_project", "/repo", authority=authority,
                 subject="operator",
             )
+        binding = registry.authorization_request("repair_project", "/repo")
         token = authority.issue_approval(
-            subject="operator", capability="project.repair",
-            resource="project:/repo", approver="owner",
+            subject="operator", approver="owner", **binding,
         )
         self.assertEqual(
             registry.call_authorized(
@@ -295,9 +306,9 @@ class ToolRegistryTests(unittest.TestCase):
             mutates=True, capability="project.repair",
             scope_resolver=lambda: "project:/repo",
         ))
+        binding = registry.authorization_request("repair_project")
         token = authority.issue_approval(
-            subject="operator", capability="project.repair",
-            resource="project:/repo", approver="owner",
+            subject="operator", approver="owner", **binding,
         )
         with patch.object(
             authority, "record_execution_result",
@@ -496,13 +507,17 @@ class MissionRunnerTests(unittest.TestCase):
                     Grant("operator", "project.repair", resource, now + timedelta(minutes=5)),
                 ],
             )
+            registry = create_local_registry()
+            proposals = propose_repairs(root)
+            binding = registry.authorization_request(
+                "apply_supported_repairs", root, proposals, None
+            )
             token = authority.issue_approval(
-                subject="operator", capability="project.repair",
-                resource=resource, approver="owner",
+                subject="operator", approver="owner", **binding,
             )
             result = run_audit_mission(
                 root, apply_supported_repairs=True, authority=authority,
-                subject="operator", approval_token=token,
+                registry=registry, subject="operator", approval_token=token,
             )
             self.assertEqual(result.status, "completed")
             self.assertEqual(source.read_text(encoding="utf-8"), "DEBUG=false\n")
@@ -548,13 +563,10 @@ class MissionRunnerTests(unittest.TestCase):
                     Grant("operator", "project.repair", resource, now + timedelta(minutes=5)),
                 ],
             )
-            token = authority.issue_approval(
-                subject="operator", capability="project.repair",
-                resource=resource, approver="owner",
-            )
+            registry = create_local_registry()
             result = run_audit_mission(
                 root, apply_supported_repairs=True, backup_dir=outside_backup,
-                authority=authority, subject="operator", approval_token=token,
+                authority=authority, registry=registry, subject="operator",
             )
             self.assertEqual(result.status, "failed")
             self.assertIn("backup directory must remain inside", " ".join(result.errors))

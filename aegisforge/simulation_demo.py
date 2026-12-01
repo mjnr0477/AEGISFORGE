@@ -49,11 +49,15 @@ def main() -> int:
         if answer != "y":
             print(f"Skipped {operation}.")
             continue
+        binding = registry.approval_request(
+            adapter_id="simulation",
+            operation_name=operation,
+            arguments=arguments,
+        )
         token = authority.issue_approval(
             subject=subject,
-            capability=capability,
-            resource=resource,
             approver="demo-console-approver",
+            **binding,
         )
         try:
             status = registry.invoke(

@@ -14,7 +14,7 @@ from pathlib import Path, PurePath
 from types import MappingProxyType
 from typing import Any, Callable, Mapping
 
-from .authority import CAPABILITY_RE, AuthorityKernel
+from .authority import CAPABILITY_RE, AuthorityKernel, canonical_request_digest
 from .engine import run_repair_trial
 from .engineering import build_engineering_plan, discover_project, run_python_tests
 from .editing import apply_text_edits, preview_text_edits
@@ -167,6 +167,50 @@ class ToolRegistry:
             )
         return tool.handler(*args, **kwargs)
 
+    def _request_binding(
+        self, name: str, tool: ActionTool, args: tuple[Any, ...], kwargs: dict[str, Any]
+    ) -> tuple[tuple[Any, ...], Mapping[str, Any], str, str]:
+        """Freeze one invocation and bind its operation, scope, and arguments."""
+        if tool.capability is None:
+            raise ToolPermissionError(f"tool '{name}' has no authority capability mapping")
+        if tool.scope_resolver is None:
+            raise ToolPermissionError(f"tool '{name}' has no resource scope resolver")
+        safe_args, safe_kwargs = _freeze_tool_arguments(args, kwargs)
+        resource = tool.scope_resolver(*safe_args, **safe_kwargs)
+        if (
+            not isinstance(resource, str)
+            or not resource.strip()
+            or len(resource) > 1024
+            or any(ord(char) < 32 or ord(char) == 127 for char in resource)
+        ):
+            raise ToolPermissionError(f"tool '{name}' resolved an invalid resource scope")
+        digest = canonical_request_digest(
+            operation=f"tool:{name}",
+            capability=tool.capability,
+            resource=resource,
+            arguments={"args": safe_args, "kwargs": safe_kwargs},
+        )
+        return safe_args, safe_kwargs, resource, digest
+
+    def authorization_request(
+        self, name: str, *args: Any, **kwargs: Any
+    ) -> dict[str, str]:
+        """Return the exact scope and request digest a host must display and approve."""
+        try:
+            tool = self._tools[name]
+        except KeyError as exc:
+            raise KeyError(f"unknown local tool: {name}") from exc
+        safe_args, safe_kwargs, resource, digest = self._request_binding(
+            name, tool, args, kwargs
+        )
+        del safe_args, safe_kwargs
+        assert tool.capability is not None
+        return {
+            "capability": tool.capability,
+            "resource": resource,
+            "request_digest": digest,
+        }
+
     def call_authorized(
         self,
         name: str,
@@ -176,11 +220,10 @@ class ToolRegistry:
         approval_token: str | None = None,
         **kwargs: Any,
     ) -> Any:
-        """Resolve the target scope and authorize immediately before invocation.
+        """Authorize an immutable invocation immediately before execution.
 
-        The resource is derived from the handler arguments, never trusted from
-        a separate caller-supplied string. Tools used here must declare a scope
-        resolver and a capability whose mutation classification matches.
+        The digest binds the one-time approval to the tool name and normalized
+        positional/keyword arguments, in addition to its exact project scope.
         """
         if not isinstance(authority, AuthorityKernel):
             raise TypeError("authority must be an AuthorityKernel")
@@ -195,26 +238,21 @@ class ToolRegistry:
             raise ToolPermissionError(
                 f"tool '{name}' mutation classification does not match capability '{tool.capability}'"
             )
-        if tool.scope_resolver is None:
-            raise ToolPermissionError(f"tool '{name}' has no resource scope resolver")
-        safe_args, safe_kwargs = _freeze_tool_arguments(args, kwargs)
-        resource = tool.scope_resolver(*safe_args, **safe_kwargs)
-        if (
-            not isinstance(resource, str)
-            or not resource.strip()
-            or len(resource) > 1024
-            or any(ord(char) < 32 or ord(char) == 127 for char in resource)
-        ):
-            raise ToolPermissionError(f"tool '{name}' resolved an invalid resource scope")
+        safe_args, safe_kwargs, resource, request_digest = self._request_binding(
+            name, tool, args, kwargs
+        )
         decision = authority.authorize(
             subject=subject,
             capability=tool.capability,
             resource=resource,
             approval_token=approval_token,
+            request_digest=request_digest,
         )
         if not decision.allowed:
             message = f"authority denied tool '{name}': {decision.reason}"
-            if decision.reason == "approval_required":
+            if decision.reason in {
+                "approval_required", "approval_request_mismatch", "request_digest_required"
+            }:
                 raise ToolApprovalRequired(message)
             raise ToolPermissionError(message)
 

@@ -37,6 +37,16 @@ class AdapterRegistryTests(unittest.TestCase):
         self.simulator = SimulationAdapter()
         self.registry.register(self.simulator.spec(), self.simulator.handlers())
 
+    def issue_approval(self, registry, adapter_id, operation_name, arguments):
+        binding = registry.approval_request(
+            adapter_id=adapter_id,
+            operation_name=operation_name,
+            arguments=arguments,
+        )
+        return self.kernel.issue_approval(
+            subject="operator", approver="authenticated-owner", **binding
+        )
+
     def test_read_operation_is_authorized_and_reports_simulation(self):
         status = self.registry.invoke(
             adapter_id="simulation", operation_name="inspect_status",
@@ -61,10 +71,14 @@ class AdapterRegistryTests(unittest.TestCase):
                 adapter_id="simulation", operation_name="set_mode",
                 subject="operator", arguments={"mode": "maintenance"},
             )
-        token = self.kernel.issue_approval(
-            subject="operator", capability="device.control",
-            resource="simulation:demo-service", approver="authenticated-owner",
+        token = self.issue_approval(
+            self.registry, "simulation", "set_mode", {"mode": "maintenance"}
         )
+        with self.assertRaises(AdapterApprovalRequired):
+            self.registry.invoke(
+                adapter_id="simulation", operation_name="set_mode",
+                subject="operator", arguments={"mode": "normal"}, approval_token=token,
+            )
         status = self.registry.invoke(
             adapter_id="simulation", operation_name="set_mode",
             subject="operator", arguments={"mode": "maintenance"}, approval_token=token,
@@ -149,9 +163,8 @@ class AdapterRegistryTests(unittest.TestCase):
         self.assertEqual(calls, [])
 
     def test_result_audit_failure_warns_that_handler_may_have_completed(self):
-        token = self.kernel.issue_approval(
-            subject="operator", capability="device.control",
-            resource="simulation:demo-service", approver="authenticated-owner",
+        token = self.issue_approval(
+            self.registry, "simulation", "set_mode", {"mode": "maintenance"}
         )
         with patch.object(
             self.kernel, "record_execution_result",
@@ -266,9 +279,8 @@ class AdapterRegistryTests(unittest.TestCase):
 
         registry = AdapterRegistry(self.kernel)
         registry.register(spec, {"restart": handler})
-        token = self.kernel.issue_approval(
-            subject="operator", capability="service.restart",
-            resource="simulation:demo-service", approver="authenticated-owner",
+        token = self.issue_approval(
+            registry, "concurrent-test", "restart", {}
         )
 
         def invoke_once():
@@ -287,9 +299,8 @@ class AdapterRegistryTests(unittest.TestCase):
         self.assertEqual(executions, ["executed"])
 
     def test_restart_uses_separate_service_capability_and_single_use_approval(self):
-        token = self.kernel.issue_approval(
-            subject="operator", capability="service.restart",
-            resource="simulation:demo-service", approver="authenticated-owner",
+        token = self.issue_approval(
+            self.registry, "simulation", "restart", {}
         )
         status = self.registry.invoke(
             adapter_id="simulation", operation_name="restart",

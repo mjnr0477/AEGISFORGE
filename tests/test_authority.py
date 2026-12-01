@@ -15,6 +15,7 @@ from aegisforge.authority import (
     CapabilitySpec,
     Grant,
     MAX_AUDIT_LOG_BYTES,
+    canonical_request_digest,
 )
 
 
@@ -33,6 +34,14 @@ class AuthorityKernelTests(unittest.TestCase):
 
     def make_kernel(self, **kwargs):
         return AuthorityKernel(self.capabilities, self.grants, clock=self.clock, **kwargs)
+
+    def repair_digest(self, *, resource="project:/repo-a", payload="approved"):
+        return canonical_request_digest(
+            operation="tool:test_repair",
+            capability="project.repair",
+            resource=resource,
+            arguments={"payload": payload},
+        )
 
     def test_default_deny_for_unknown_capability(self):
         decision = self.make_kernel().authorize(
@@ -68,23 +77,49 @@ class AuthorityKernelTests(unittest.TestCase):
 
     def test_mutation_approval_is_exact_scope_and_single_use(self):
         kernel = self.make_kernel()
+        digest = self.repair_digest()
         token = kernel.issue_approval(
-            subject="operator", capability="project.repair", resource="project:/repo-a", approver="owner"
+            subject="operator", capability="project.repair", resource="project:/repo-a",
+            approver="owner", request_digest=digest,
         )
         mismatch = kernel.authorize(
             subject="operator", capability="project.repair", resource="project:/repo-b", approval_token=token
         )
         self.assertFalse(mismatch.allowed)
         self.assertEqual(mismatch.reason, "no_active_exact_scope_grant")
+        substituted = kernel.authorize(
+            subject="operator", capability="project.repair", resource="project:/repo-a",
+            approval_token=token, request_digest=self.repair_digest(payload="different"),
+        )
+        self.assertFalse(substituted.allowed)
+        self.assertEqual(substituted.reason, "approval_request_mismatch")
+        missing_binding = kernel.authorize(
+            subject="operator", capability="project.repair", resource="project:/repo-a",
+            approval_token=token,
+        )
+        self.assertFalse(missing_binding.allowed)
+        self.assertEqual(missing_binding.reason, "request_digest_required")
         allowed = kernel.authorize(
-            subject="operator", capability="project.repair", resource="project:/repo-a", approval_token=token
+            subject="operator", capability="project.repair", resource="project:/repo-a",
+            approval_token=token, request_digest=digest,
         )
         self.assertTrue(allowed.allowed)
+        events = [entry["event"] for entry in kernel.audit_entries()]
+        self.assertEqual(events[0]["request_digest"], digest)
+        self.assertEqual(events[-1]["request_digest"], digest)
         reused = kernel.authorize(
             subject="operator", capability="project.repair", resource="project:/repo-a", approval_token=token
         )
         self.assertFalse(reused.allowed)
         self.assertEqual(reused.reason, "invalid_or_consumed_approval")
+
+    def test_mutating_approval_requires_a_valid_request_digest(self):
+        kernel = self.make_kernel()
+        with self.assertRaisesRegex(AuthorityError, "SHA-256 digest"):
+            kernel.issue_approval(
+                subject="operator", capability="project.repair",
+                resource="project:/repo-a", approver="owner",
+            )
 
     def test_approval_requires_active_grant_and_mutating_capability(self):
         kernel = self.make_kernel()
@@ -107,7 +142,8 @@ class AuthorityKernelTests(unittest.TestCase):
 
         kernel = self.make_kernel()
         token = kernel.issue_approval(
-            subject="operator", capability="project.repair", resource="project:/repo-a", approver="owner", ttl_seconds=1
+            subject="operator", capability="project.repair", resource="project:/repo-a",
+            approver="owner", request_digest=self.repair_digest(), ttl_seconds=1,
         )
         self.now += timedelta(seconds=2)
         expired = kernel.authorize(
@@ -121,7 +157,8 @@ class AuthorityKernelTests(unittest.TestCase):
         with patch("aegisforge.authority.MAX_OUTSTANDING_APPROVALS", 1):
             first_token = kernel.issue_approval(
                 subject="operator", capability="project.repair",
-                resource="project:/repo-a", approver="owner", ttl_seconds=1,
+                resource="project:/repo-a", approver="owner",
+                request_digest=self.repair_digest(), ttl_seconds=1,
             )
             with self.assertRaisesRegex(AuthorityError, "too many outstanding approvals"):
                 kernel.issue_approval(
@@ -132,6 +169,7 @@ class AuthorityKernelTests(unittest.TestCase):
             second_token = kernel.issue_approval(
                 subject="operator", capability="project.repair",
                 resource="project:/repo-a", approver="owner",
+                request_digest=self.repair_digest(),
             )
 
         self.assertNotIn(first_token, kernel._approvals)

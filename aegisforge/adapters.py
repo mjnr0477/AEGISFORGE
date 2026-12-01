@@ -15,7 +15,7 @@ from threading import RLock
 from types import MappingProxyType
 from typing import Any, Callable, Mapping
 
-from .authority import CAPABILITY_RE, AuthorityKernel
+from .authority import CAPABILITY_RE, AuthorityKernel, canonical_request_digest
 
 IDENTIFIER_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
 
@@ -227,15 +227,13 @@ class AdapterRegistry:
                 for item in self._adapters.values()
             ]
 
-    def invoke(
+    def _request_binding(
         self,
         *,
         adapter_id: str,
         operation_name: str,
-        subject: str,
         arguments: Mapping[str, Any],
-        approval_token: str | None = None,
-    ) -> Any:
+    ) -> tuple[_RegisteredAdapter, OperationSpec, Mapping[str, Any], str, str]:
         if not isinstance(adapter_id, str) or not IDENTIFIER_RE.fullmatch(adapter_id):
             raise ValueError("adapter_id must be a lowercase identifier")
         if not isinstance(operation_name, str) or not IDENTIFIER_RE.fullmatch(operation_name):
@@ -257,15 +255,60 @@ class AdapterRegistry:
             or any(ord(char) < 32 or ord(char) == 127 for char in resource)
         ):
             raise AdapterError("resource resolver returned an invalid scope")
+        digest = canonical_request_digest(
+            operation=f"adapter:{adapter_id}.{operation_name}",
+            capability=operation.capability,
+            resource=resource,
+            arguments=safe_arguments,
+        )
+        return registered, operation, safe_arguments, resource, digest
+
+    def approval_request(
+        self,
+        *,
+        adapter_id: str,
+        operation_name: str,
+        arguments: Mapping[str, Any],
+    ) -> dict[str, str]:
+        """Return exact approval metadata for a host to display before consent."""
+        _registered, operation, _safe, resource, digest = self._request_binding(
+            adapter_id=adapter_id,
+            operation_name=operation_name,
+            arguments=arguments,
+        )
+        return {
+            "capability": operation.capability,
+            "resource": resource,
+            "request_digest": digest,
+        }
+
+    def invoke(
+        self,
+        *,
+        adapter_id: str,
+        operation_name: str,
+        subject: str,
+        arguments: Mapping[str, Any],
+        approval_token: str | None = None,
+    ) -> Any:
+        registered, operation, safe_arguments, resource, request_digest = (
+            self._request_binding(
+                adapter_id=adapter_id,
+                operation_name=operation_name,
+                arguments=arguments,
+            )
+        )
         decision = self._authority.authorize(
             subject=subject,
             capability=operation.capability,
             resource=resource,
             approval_token=approval_token,
+            request_digest=request_digest,
         )
         if not decision.allowed:
             error = AdapterApprovalRequired if decision.reason in {
                 "approval_required", "approval_expired", "approval_scope_mismatch",
+                "approval_request_mismatch", "request_digest_required",
                 "invalid_or_consumed_approval",
             } else AdapterPermissionDenied
             raise error(f"{decision.reason}: {operation.capability} on {resource}")

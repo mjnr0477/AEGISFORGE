@@ -9,15 +9,16 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
 import stat
 import threading
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields, is_dataclass
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
-from typing import Callable, Iterable
+from pathlib import Path, PurePath
+from typing import Callable, Iterable, Mapping
 
 CAPABILITY_RE = re.compile(r"^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9_]*)+$")
 ZERO_HASH = "0" * 64
@@ -76,6 +77,7 @@ class Decision:
     resource: str
     reason: str
     audit_sequence: int
+    request_digest: str | None = None
 
     def to_dict(self) -> dict[str, object]:
         return asdict(self)
@@ -86,8 +88,117 @@ class _Approval:
     subject: str
     capability: str
     resource: str
+    request_digest: str
     approver: str
     expires_at: datetime
+
+
+MAX_REQUEST_DIGEST_BYTES = 8 * 1024 * 1024
+MAX_REQUEST_DIGEST_NODES = 100_000
+
+
+def _is_sha256_digest(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value) == 64
+        and all(character in "0123456789abcdef" for character in value)
+    )
+
+
+def _canonical_request_value(value: object, *, depth: int, budget: dict[str, int]) -> object:
+    """Convert supported immutable tool arguments to stable, bounded JSON values."""
+    budget["nodes"] += 1
+    if budget["nodes"] > MAX_REQUEST_DIGEST_NODES:
+        raise ValueError("approval request contains too many values")
+    if depth > 32:
+        raise ValueError("approval request is nested too deeply")
+    if value is None or type(value) in (bool, int, str):
+        if type(value) is str:
+            try:
+                value.encode("utf-8")
+            except UnicodeEncodeError as exc:
+                raise ValueError("approval request strings must be valid UTF-8") from exc
+        return value
+    if type(value) is float:
+        if not math.isfinite(value):
+            raise ValueError("approval request numbers must be finite")
+        return value
+    if isinstance(value, PurePath):
+        return {"$path": value.as_posix()}
+    if isinstance(value, Mapping):
+        if len(value) > 4096:
+            raise ValueError("approval request objects contain too many keys")
+        normalized: dict[str, object] = {}
+        for key, item in value.items():
+            if type(key) is not str or not key:
+                raise TypeError("approval request object keys must be non-empty strings")
+            try:
+                key.encode("utf-8")
+            except UnicodeEncodeError as exc:
+                raise ValueError("approval request keys must be valid UTF-8") from exc
+            normalized[key] = _canonical_request_value(
+                item, depth=depth + 1, budget=budget
+            )
+        return normalized
+    if type(value) in (tuple, list):
+        if len(value) > 10_000:
+            raise ValueError("approval request arrays contain too many items")
+        return [
+            _canonical_request_value(item, depth=depth + 1, budget=budget)
+            for item in value
+        ]
+    if is_dataclass(value) and not isinstance(value, type):
+        params = getattr(type(value), "__dataclass_params__", None)
+        if params is None or not params.frozen:
+            raise TypeError("approval request dataclasses must be frozen")
+        return {
+            "$dataclass": f"{type(value).__module__}.{type(value).__qualname__}",
+            "fields": {
+                item.name: _canonical_request_value(
+                    getattr(value, item.name), depth=depth + 1, budget=budget
+                )
+                for item in fields(value)
+            },
+        }
+    raise TypeError(
+        f"unsupported approval request value type: {type(value).__name__}"
+    )
+
+
+def canonical_request_digest(
+    *,
+    operation: str,
+    capability: str,
+    resource: str,
+    arguments: object,
+) -> str:
+    """Hash the complete normalized operation identity and its exact arguments.
+
+    Hosts must compute this from the same frozen inputs they intend to execute,
+    display those inputs for consent, then bind the one-time approval to this
+    digest. The kernel verifies the digest but does not authenticate the host.
+    """
+    _validate_label(operation, "operation", 256)
+    if not isinstance(capability, str) or not CAPABILITY_RE.fullmatch(capability):
+        raise ValueError("capability must be a dotted lowercase identifier")
+    _validate_label(resource, "resource", 1024)
+    normalized = _canonical_request_value(arguments, depth=0, budget={"nodes": 0})
+    payload = {
+        "version": 1,
+        "operation": operation,
+        "capability": capability,
+        "resource": resource,
+        "arguments": normalized,
+    }
+    encoded = json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        allow_nan=False,
+    ).encode("utf-8")
+    if len(encoded) > MAX_REQUEST_DIGEST_BYTES:
+        raise ValueError(
+            f"approval request exceeds {MAX_REQUEST_DIGEST_BYTES} canonical JSON bytes"
+        )
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def _validate_label(value: str, name: str, maximum: int) -> None:
@@ -440,6 +551,7 @@ class AuthorityKernel:
         capability: str,
         resource: str,
         approver: str,
+        request_digest: str | None = None,
         ttl_seconds: int = 300,
     ) -> str:
         """Issue a one-time mutation approval after host-authenticated consent.
@@ -460,6 +572,10 @@ class AuthorityKernel:
             self._prune_expired_approvals(now)
             if not self._has_active_grant(subject, capability, resource, now):
                 raise AuthorityError("cannot approve an operation without an active exact-scope grant")
+            if not _is_sha256_digest(request_digest):
+                raise AuthorityError(
+                    "one-time approval requires a valid SHA-256 digest of the exact operation request"
+                )
             if len(self._approvals) >= MAX_OUTSTANDING_APPROVALS:
                 raise AuthorityError("too many outstanding approvals; retry after existing approvals expire")
             token = secrets.token_urlsafe(32)
@@ -468,11 +584,13 @@ class AuthorityKernel:
                 "subject": subject,
                 "capability": capability,
                 "resource": resource,
+                "request_digest": request_digest,
                 "approver": approver,
                 "expires_at": _utc_iso(now + timedelta(seconds=ttl_seconds)),
             }, now)
             self._approvals[token] = _Approval(
-                subject, capability, resource, approver, now + timedelta(seconds=ttl_seconds)
+                subject, capability, resource, request_digest, approver,
+                now + timedelta(seconds=ttl_seconds)
             )
             return token
 
@@ -483,12 +601,15 @@ class AuthorityKernel:
         capability: str,
         resource: str,
         approval_token: str | None = None,
+        request_digest: str | None = None,
     ) -> Decision:
         """Record and return an authorization decision; never execute the action."""
         _validate_label(subject, "subject", 256)
         _validate_label(resource, "resource", 1024)
         if not isinstance(capability, str) or not CAPABILITY_RE.fullmatch(capability):
             raise ValueError("capability must be a dotted lowercase identifier")
+        if request_digest is not None and not _is_sha256_digest(request_digest):
+            raise ValueError("request_digest must be a lowercase SHA-256 digest")
         with self._lock:
             now = self._now()
             self._prune_expired_approvals(now, preserve_token=approval_token)
@@ -503,23 +624,26 @@ class AuthorityKernel:
                     reason = "approval_required"
                     if isinstance(approval_token, str) and approval_token:
                         approval = self._approvals.get(approval_token)
-                        if approval is not None:
-                            if (
-                                approval.subject == subject
-                                and approval.capability == capability
-                                and approval.resource == resource
-                                and approval.expires_at > now
-                            ):
+                        if approval is None:
+                            reason = "invalid_or_consumed_approval"
+                        elif approval.expires_at <= now:
+                            self._approvals.pop(approval_token, None)
+                            reason = "approval_expired"
+                        elif request_digest is None:
+                            reason = "request_digest_required"
+                        elif (
+                            approval.subject == subject
+                            and approval.capability == capability
+                            and approval.resource == resource
+                        ):
+                            if secrets.compare_digest(approval.request_digest, request_digest):
                                 allowed = True
                                 reason = "authorized_single_use_approval"
                                 matched_token = approval_token
-                            elif approval.expires_at <= now:
-                                self._approvals.pop(approval_token, None)
-                                reason = "approval_expired"
                             else:
-                                reason = "approval_scope_mismatch"
+                                reason = "approval_request_mismatch"
                         else:
-                            reason = "invalid_or_consumed_approval"
+                            reason = "approval_scope_mismatch"
                 else:
                     allowed = True
                     reason = "authorized_active_grant"
@@ -531,10 +655,13 @@ class AuthorityKernel:
                 "subject": subject,
                 "capability": capability,
                 "resource": resource,
+                "request_digest": request_digest,
                 "allowed": allowed,
                 "reason": reason,
             }, now)
-            return Decision(allowed, subject, capability, resource, reason, sequence)
+            return Decision(
+                allowed, subject, capability, resource, reason, sequence, request_digest
+            )
 
     def record_execution_started(
         self,
@@ -565,6 +692,7 @@ class AuthorityKernel:
                 "subject": decision.subject,
                 "capability": decision.capability,
                 "resource": decision.resource,
+                "request_digest": decision.request_digest,
                 "allowed": True,
                 "reason": decision.reason,
             }:

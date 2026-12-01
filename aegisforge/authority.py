@@ -708,6 +708,7 @@ DEFAULT_CAPABILITIES = (
     CapabilitySpec("project.inspect", "Read and analyze an explicitly scoped project."),
     CapabilitySpec("project.repair", "Modify an explicitly scoped project after approval.", mutates=True),
     CapabilitySpec("project.test.execute", "Execute an explicitly scoped project test suite after approval.", mutates=True),
+    CapabilitySpec("project.edit.apply", "Apply hash-checked text edits to an explicitly scoped project after approval.", mutates=True),
     CapabilitySpec("service.inspect", "Read status from an explicitly connected service."),
     CapabilitySpec("service.restart", "Restart an explicitly connected service after approval.", mutates=True),
     CapabilitySpec("device.inspect", "Read status from an explicitly paired device."),

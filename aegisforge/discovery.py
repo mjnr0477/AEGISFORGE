@@ -35,7 +35,7 @@ MARKERS = {
 ENTRYPOINTS = {
     "main.py", "app.py", "manage.py", "wsgi.py", "asgi.py", "main.js",
     "index.js", "server.js", "main.ts", "index.ts", "server.ts", "main.go",
-    "main.rs", "src/main.rs", "lib.rs", "pubspec.yaml", "Program.cs",
+    "main.rs", "src/main.rs", "lib.rs", "main.dart", "Program.cs",
 }
 TEST_DIRS = {"test", "tests", "__tests__", "spec"}
 CI_MARKERS = {".github/workflows", ".gitlab-ci.yml", "Jenkinsfile", "azure-pipelines.yml", ".circleci/config.yml"}

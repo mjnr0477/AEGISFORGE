@@ -120,6 +120,36 @@ aegisforge mission trial ./my-project --plan trial.json --format json
 
 Without a plan file, AegisForge tests its built-in conservative repair proposals. A supplied plan must contain only relative file paths, expected SHA-256 hashes, and replacement text. The engine rejects stale hashes, traversal paths, duplicate paths, oversized inputs, and unknown plan fields. It scans a temporary snapshot before and after the replacements; it never imports or executes candidate code or shell commands and never modifies the original project. Results are `accepted`, `review`, `rejected`, or `no_changes`. Acceptance is limited to the configured static rules and is not proof of functional correctness; a human must review and explicitly apply any accepted change.
 
+### Controlled source editing
+
+AEGISFORGE can apply bounded, exact-match text edits to supported UTF-8 project files. Every edit includes the file's expected SHA-256, a unique search string, and replacement text. Previewing never writes files. Applying requires the explicit `--approve` flag; the transaction engine creates original-file backups, writes a durable journal before replacement, uses descriptor-relative atomic writes, verifies the exact result, and rolls back on failure. Interrupted operations can be inspected or recovered with the repair recovery command.
+
+Create a strict JSON plan (replace the example SHA-256 with the actual 64-character lowercase digest of the original file):
+
+~~~json
+{
+  "schema_version": 1,
+  "edits": [
+    {
+      "path": "src/app.py",
+      "expected_sha256": "REPLACE_WITH_THE_ORIGINAL_FILE_SHA256",
+      "find": "return 41",
+      "replace": "return 42"
+    }
+  ]
+}
+~~~
+
+Preview the diff first, then apply only after reviewing it:
+
+~~~bash
+aegisforge edit preview ./my-project --plan edit-plan.json
+aegisforge edit apply ./my-project --plan edit-plan.json
+aegisforge edit apply ./my-project --plan edit-plan.json --approve
+~~~
+
+The apply command without `--approve` remains preview-only. Plans are rejected for stale hashes, traversal or non-canonical paths, symlinked/hard-linked/non-regular files, binary or invalid UTF-8 data, unsupported extensions, duplicate paths, ambiguous matches, excessive size, or invalid resulting Python/JSON syntax. A single edit must match exactly once. The editor never imports or executes the edited project and does not provide arbitrary shell commands. The autonomous ToolRegistry exposes `preview_text_edits` as read-only and `apply_text_edits` as mutating capability `project.edit.apply`; hosts must show the diff and authenticate the approver before issuing a one-time approval token.
+
 ### Scoped authority checks
 
 The authority kernel evaluates a policy; it does not execute the requested operation. Policies use exact subject, capability, and resource matches, with an expiry on every grant. Unknown capabilities, missing grants, and expired grants are denied. Wildcards and implicit inheritance are not supported.

@@ -1,6 +1,13 @@
 # Changelog
 
 ## 0.5.0 — scoped authority kernel
+
+- Added controlled text editing with strict bounded JSON plans, expected SHA-256 preconditions, canonical project-relative paths, exact unique-match replacement, and diff-only preview.
+- Added explicit CLI consent through 'aegisforge edit apply --approve' and a separate project-scoped 'project.edit.apply' capability with single-use approval through the local ToolRegistry.
+- Reused durable repair transactions for edits: private original backups, fsynced journals, descriptor-relative atomic writes, exact post-write verification, and conflict-safe rollback/recovery.
+- Reject edit attempts against symlinks, hard links, non-regular files, reserved tool/repository metadata, unsupported or binary content, duplicate targets, stale hashes, ambiguous matches, oversized input, and invalid resulting Python/JSON syntax.
+- Added CLI, authority, rollback, stale-plan, filesystem-boundary, and no-write preview regression tests.
+
 - Add bounded interprocedural Python flow summaries for unambiguous synchronous module-level helper functions, including positional/keyword argument and returned-value propagation.
 - Preserve conservative limits: at most 12 summary rounds; no async-helper, method, nested-function, dynamic-dispatch, star-argument, or cross-file call resolution.
 - Add regression tests for helper sinks, multi-helper chains, tainted returns, keyword arguments, constants, and ambiguous duplicate function names.

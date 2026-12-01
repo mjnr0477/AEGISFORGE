@@ -307,28 +307,28 @@ def _run_edit(args: argparse.Namespace) -> int:
     edits = load_edit_plan(args.plan)
     previews = preview_text_edits(args.target, edits)
     applying = args.edit_action == "apply" and args.approve
-    if args.format == "json":
-        payload = {
-            "tool": "AegisForge",
-            "operation": "controlled_text_edit",
-            "status": "approved_for_apply" if applying else "preview_only",
-            "source_project_modified": False,
-            "changes": [item.to_dict() for item in previews],
-        }
-        sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\\n")
-    else:
-        print("AegisForge controlled edit preview")
-        print(f"Project: {Path(args.target).expanduser().resolve()}")
-        print(f"Proposed files: {len(previews)}")
-        for item in previews:
-            print(f"\\n{item.path} (SHA-256: {item.expected_sha256})")
-            sys.stdout.write(item.diff)
-        if not applying:
-            if args.edit_action == "apply":
-                print("\\nNo files were changed. Rerun with --approve after reviewing the diff.")
-            else:
-                print("\\nPreview only. No files were changed.")
+
     if not applying:
+        if args.format == "json":
+            payload = {
+                "tool": "AegisForge",
+                "operation": "controlled_text_edit",
+                "status": "preview_only",
+                "source_project_modified": False,
+                "changes": [item.to_dict() for item in previews],
+            }
+            sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+        else:
+            print("AegisForge controlled edit preview")
+            print(f"Project: {Path(args.target).expanduser().resolve()}")
+            print(f"Proposed files: {len(previews)}")
+            for item in previews:
+                print(f"\n{item.path} (SHA-256: {item.expected_sha256})")
+                sys.stdout.write(item.diff)
+            if args.edit_action == "apply":
+                print("\nNo files were changed. Rerun with --approve after reviewing the diff.")
+            else:
+                print("\nPreview only. No files were changed.")
         return 0
 
     backups = apply_text_edits(
@@ -347,9 +347,13 @@ def _run_edit(args: argparse.Namespace) -> int:
             "backups": [str(path) for path in backups],
             "changes": [item.to_dict() for item in previews],
         }
-        sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\\n")
+        sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
     else:
-        print(f"\\nApplied and verified {len(previews)} edit(s). Original-file backups: {len(backups)}.")
+        print("AegisForge controlled edit — applied and verified")
+        for item in previews:
+            print(f"\n{item.path} (SHA-256: {item.expected_sha256})")
+            sys.stdout.write(item.diff)
+        print(f"\nApplied {len(previews)} edit(s). Original-file backups: {len(backups)}.")
     return 0
 
 

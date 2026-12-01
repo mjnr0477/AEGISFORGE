@@ -31,7 +31,7 @@ class ProjectDiscoveryTests(unittest.TestCase):
             self.assertIn(".github/workflows/ci.yml", result.ci_files)
             self.assertIn("Dockerfile", result.container_files)
             self.assertEqual(result.package_scripts, ["build", "test"])
-            self.assertEqual(result.files_seen, 5)
+            self.assertEqual(result.files_seen, 6)
 
     def test_unknown_project_returns_warning_instead_of_guessing(self):
         with tempfile.TemporaryDirectory() as temp:

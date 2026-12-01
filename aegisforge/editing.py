@@ -335,6 +335,7 @@ def apply_text_edits(
                 original=original_text,
                 replacement=new_text,
                 diff=_make_diff(relative.as_posix(), original_text, new_text),
+                expected_sha256=edit["expected_sha256"],
             )
             preview = by_path[proposal.path]
             if (

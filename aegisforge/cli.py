@@ -88,7 +88,7 @@ def _write_report(report: str, destination: str | None) -> int:
 def _run_inspect(args: argparse.Namespace) -> int:
     inventory = discover_project(args.target)
     if args.format == "json":
-        report = json.dumps(inventory.to_dict(), indent=2, ensure_ascii=False) + "\\n"
+        report = json.dumps(inventory.to_dict(), indent=2, ensure_ascii=False) + "\n"
     else:
         lines = [
             "AegisForge project discovery",
@@ -104,7 +104,7 @@ def _run_inspect(args: argparse.Namespace) -> int:
         ]
         if inventory.warnings:
             lines.extend(["", "WARNINGS:"] + [f"  {item}" for item in inventory.warnings])
-        report = "\\n".join(lines) + "\\n"
+        report = "\n".join(lines) + "\n"
     status = _write_report(report, args.output)
     if status:
         return status

@@ -121,6 +121,7 @@ def discover_project(target: str | Path) -> ProjectInventory:
     for ecosystem, names in MARKERS.items():
         if any(Path(marker).name in names or (ecosystem == "dotnet" and Path(marker).suffix in names) for marker in found_markers):
             result.project_types.append(ecosystem)
+    result.project_types = sorted(result.project_types)
     result.markers = sorted(found_markers)
     result.entrypoints = sorted(set(result.entrypoints))
     result.test_directories = sorted(set(result.test_directories))

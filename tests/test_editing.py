@@ -86,6 +86,19 @@ class ControlledEditingTests(unittest.TestCase):
                 preview_text_edits(root, [make_edit("app.py", original, "value = 1", "value = 2")])
             self.assertEqual(source.read_text(encoding="utf-8"), original)
 
+    def test_rejects_overlapping_matches_as_ambiguous(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "app.py"
+            original = 'value = "aaa"\\n'
+            source.write_text(original, encoding="utf-8")
+            with self.assertRaisesRegex(EditPlanError, "exactly one match"):
+                preview_text_edits(
+                    root,
+                    [make_edit("app.py", original, "aa", "bb")],
+                )
+            self.assertEqual(source.read_text(encoding="utf-8"), original)
+
     def test_rejects_empty_match_and_noop_replacement(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

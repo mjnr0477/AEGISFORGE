@@ -8,6 +8,7 @@ from . import __version__
 from .authority import AuthorityKernel, DEFAULT_CAPABILITIES
 from .engine import load_plan_file, run_repair_trial, run_trial
 from .engineering import build_engineering_plan, discover_project, run_python_tests
+from .editing import apply_text_edits, load_edit_plan, preview_text_edits
 from .autonomy import create_local_registry, run_audit_mission
 from .baselines import compare_with_baseline, create_baseline, load_baseline
 from .models import SEVERITY_ORDER
@@ -45,6 +46,19 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument("--format", choices=("text", "markdown", "json", "sarif"), default="text")
     scan.add_argument("--output", help="Write the report to this file instead of stdout")
     scan.add_argument("--fail-on", choices=("critical", "high", "medium", "low", "info", "none"), default="high")
+
+    edit = commands.add_parser("edit", help="Preview and apply hash-checked text changes safely")
+    edit_actions = edit.add_subparsers(dest="edit_action", required=True)
+    edit_preview = edit_actions.add_parser("preview", help="Validate an edit plan and display its diff without writing")
+    edit_preview.add_argument("target", help="Local project directory")
+    edit_preview.add_argument("--plan", required=True, help="Strict JSON edit plan")
+    edit_preview.add_argument("--format", choices=("text", "json"), default="text")
+    edit_apply = edit_actions.add_parser("apply", help="Apply a validated edit plan only with explicit approval")
+    edit_apply.add_argument("target", help="Local project directory")
+    edit_apply.add_argument("--plan", required=True, help="Strict JSON edit plan")
+    edit_apply.add_argument("--approve", action="store_true", help="Explicitly approve writing the proposed edits")
+    edit_apply.add_argument("--backup-dir", help="Optional directory for user-visible original-file backups")
+    edit_apply.add_argument("--format", choices=("text", "json"), default="text")
 
     repair = commands.add_parser("repair", help="Preview conservative local repairs; use --apply to write them")
     repair.add_argument("target", help="Project directory you own or are authorized to modify")
@@ -288,6 +302,56 @@ def _run_map(args: argparse.Namespace) -> int:
     if status:
         return status
     return 2 if project_map.warnings else 0
+
+def _run_edit(args: argparse.Namespace) -> int:
+    edits = load_edit_plan(args.plan)
+    previews = preview_text_edits(args.target, edits)
+    applying = args.edit_action == "apply" and args.approve
+    if args.format == "json":
+        payload = {
+            "tool": "AegisForge",
+            "operation": "controlled_text_edit",
+            "status": "approved_for_apply" if applying else "preview_only",
+            "source_project_modified": False,
+            "changes": [item.to_dict() for item in previews],
+        }
+        sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\\n")
+    else:
+        print("AegisForge controlled edit preview")
+        print(f"Project: {Path(args.target).expanduser().resolve()}")
+        print(f"Proposed files: {len(previews)}")
+        for item in previews:
+            print(f"\\n{item.path} (SHA-256: {item.expected_sha256})")
+            sys.stdout.write(item.diff)
+        if not applying:
+            if args.edit_action == "apply":
+                print("\\nNo files were changed. Rerun with --approve after reviewing the diff.")
+            else:
+                print("\\nPreview only. No files were changed.")
+    if not applying:
+        return 0
+
+    backups = apply_text_edits(
+        args.target,
+        edits,
+        approved=True,
+        backup_dir=args.backup_dir,
+    )
+    if args.format == "json":
+        payload = {
+            "tool": "AegisForge",
+            "operation": "controlled_text_edit",
+            "status": "applied_and_verified",
+            "source_project_modified": True,
+            "backup_count": len(backups),
+            "backups": [str(path) for path in backups],
+            "changes": [item.to_dict() for item in previews],
+        }
+        sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\\n")
+    else:
+        print(f"\\nApplied and verified {len(previews)} edit(s). Original-file backups: {len(backups)}.")
+    return 0
+
 
 def _run_repair(args: argparse.Namespace) -> int:
     if args.recover:
@@ -593,6 +657,8 @@ def main(argv=None) -> int:
         if args.command == "serve":
             serve(args.host, args.port)
             return 0
+        if args.command == "edit":
+            return _run_edit(args)
         if args.command == "repair":
             return _run_repair(args)
         if args.command == "baseline" and args.baseline_action == "create":

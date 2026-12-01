@@ -145,7 +145,7 @@ def load_edit_plan(path: str | Path) -> list[dict[str, str]]:
         or payload["schema_version"] != PLAN_SCHEMA_VERSION
         or type(payload.get("edits")) is not list
     ):
-        raise EditPlanError("edit plan must contain only schema_version=1 and edits")
+        raise EditPlanError("edit plan must contain only schema_version and edits; schema_version must equal 1")
     if not 1 <= len(payload["edits"]) <= MAX_EDITS:
         raise EditPlanError(f"edit plan must contain 1 to {MAX_EDITS} edits")
     edits: list[dict[str, str]] = []

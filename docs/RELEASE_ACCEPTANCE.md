@@ -27,6 +27,8 @@ aegisforge plan ./project
 aegisforge test ./project
 aegisforge test ./project --run
 aegisforge mission trial ./project
+aegisforge edit preview ./project --plan edit-plan.json
+aegisforge edit apply ./project --plan edit-plan.json --approve
 ~~~
 
 A controlled trial evaluates a built-in repair plan in a disposable copy. A custom plan must be strict JSON with relative paths and expected SHA-256 values. Confirm the original project remains byte-for-byte unchanged after accepted, review, or rejected outcomes.
@@ -132,9 +134,23 @@ A release candidate must satisfy all of the following on the exact final commit:
 
 A successful CI run on an earlier commit does not satisfy the exact-final-commit gate.
 
-## Controlled code-editing acceptance — release blocker
+## Controlled source-editing acceptance — implemented, pending independent Guardian verification
 
-The current core-engine layer discovers projects, builds plans, and runs explicitly approved Python test suites, but it does not yet provide a general controlled code-editing/task-application workflow. Do not declare AEGISFORGE complete until the Builder delivers and the Guardian verifies: in-root canonical text paths; symlink rejection; UTF-8 and size bounds; expected-content SHA-256 preconditions; unique-match validation; bounded diff preview; explicit single-use approval; durable backup/journal; atomic writes; and rollback/recovery. No arbitrary shell execution is required or permitted for this workflow. The edit path must be exposed as a separately authorized mutating capability.
+The integration candidate now provides a strict JSON text-edit plan, hash-preconditioned exact matching, diff-only preview, explicit CLI consent, and a separate authority-gated local ToolRegistry write operation.
+
+~~~bash
+aegisforge edit preview ./project --plan edit-plan.json
+aegisforge edit apply ./project --plan edit-plan.json
+aegisforge edit apply ./project --plan edit-plan.json --approve
+~~~
+
+The edit plan contains only 'schema_version' and 'edits'. Each edit contains exactly 'path', 'expected_sha256', 'find', and 'replace'. Paths are canonical project-relative POSIX paths; edits are rejected for traversal, reserved metadata directories, duplicate paths, stale hashes, non-unique matches, symlinks, hard links, non-regular files, unsupported extensions, binary/NUL or invalid UTF-8 data, oversized input, and invalid resulting Python/JSON syntax. Preview never writes files. The apply command without '--approve' remains preview-only.
+
+The authorized ToolRegistry path separates read-only 'preview_text_edits' from mutating 'apply_text_edits'. The latter requires an exact project-scoped 'project.edit.apply' grant and a short-lived single-use approval token. The host must display the diff and authenticate the approver before issuing the token.
+
+The editor uses the existing repair transaction system for private backups, a fsynced journal, descriptor-relative atomic replacement, exact post-write byte/inode verification, rollback, and interrupted-transaction recovery. It never invokes a shell or executes/imports the edited source.
+
+The integration tests cover preview read-only behavior, stale hashes, duplicate/ambiguous paths and matches, traversal, symlink/hard-link and binary rejection, backup creation, approval denial, cross-project scope denial, single-use approval, and rollback after an incomplete verification scan. Keep the release candidate unapproved until the Guardian independently audits this combined implementation and the exact final CI commit.
 
 ## Operational deployment gates
 

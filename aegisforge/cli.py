@@ -353,7 +353,7 @@ def _run_edit(args: argparse.Namespace) -> int:
         for item in previews:
             print(f"\n{item.path} (SHA-256: {item.expected_sha256})")
             sys.stdout.write(item.diff)
-        print(f"\nApplied {len(previews)} edit(s). Original-file backups: {len(backups)}.")
+        print(f"\nApplied and verified {len(previews)} edit(s). Original-file backups: {len(backups)}.")
     return 0
 
 

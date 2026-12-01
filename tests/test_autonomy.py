@@ -149,7 +149,9 @@ class MissionRunnerTests(unittest.TestCase):
     def test_custom_registry_mutation_gate_is_used(self):
         registry=create_local_registry()
         catalog=registry.describe()
-        discovery=next(item for item in catalog if item["name"]=="discover_project")\n        self.assertFalse(discovery["mutates"])\n        repair=next(item for item in catalog if item["name"]=="apply_supported_repairs")
+        discovery=next(item for item in catalog if item["name"]=="discover_project")
+        self.assertFalse(discovery["mutates"])
+        repair=next(item for item in catalog if item["name"]=="apply_supported_repairs")
         self.assertTrue(repair["mutates"])
 
 if __name__ == "__main__":

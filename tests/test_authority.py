@@ -164,6 +164,7 @@ class AuthorityKernelTests(unittest.TestCase):
                 kernel.issue_approval(
                     subject="operator", capability="project.repair",
                     resource="project:/repo-a", approver="owner",
+                    request_digest=self.repair_digest(),
                 )
             self.now += timedelta(seconds=2)
             second_token = kernel.issue_approval(

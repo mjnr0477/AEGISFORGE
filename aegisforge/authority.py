@@ -105,6 +105,19 @@ def _is_sha256_digest(value: object) -> bool:
     )
 
 
+def _bounded_request_text(value: str, budget: dict[str, int]) -> str:
+    try:
+        encoded_length = len(value.encode("utf-8"))
+    except UnicodeEncodeError as exc:
+        raise ValueError("approval request strings must be valid UTF-8") from exc
+    budget["string_bytes"] = budget.get("string_bytes", 0) + encoded_length
+    if budget["string_bytes"] > MAX_REQUEST_DIGEST_BYTES:
+        raise ValueError(
+            f"approval request text exceeds {MAX_REQUEST_DIGEST_BYTES} bytes"
+        )
+    return value
+
+
 def _canonical_request_value(value: object, *, depth: int, budget: dict[str, int]) -> object:
     """Convert supported immutable tool arguments to stable, bounded JSON values."""
     budget["nodes"] += 1
@@ -112,19 +125,20 @@ def _canonical_request_value(value: object, *, depth: int, budget: dict[str, int
         raise ValueError("approval request contains too many values")
     if depth > 32:
         raise ValueError("approval request is nested too deeply")
-    if value is None or type(value) in (bool, int, str):
-        if type(value) is str:
-            try:
-                value.encode("utf-8")
-            except UnicodeEncodeError as exc:
-                raise ValueError("approval request strings must be valid UTF-8") from exc
+    if value is None or type(value) is bool:
         return value
+    if type(value) is int:
+        if value < -(1 << 63) or value > (1 << 63) - 1:
+            raise ValueError("approval request integers must fit in a signed 64-bit value")
+        return value
+    if type(value) is str:
+        return _bounded_request_text(value, budget)
     if type(value) is float:
         if not math.isfinite(value):
             raise ValueError("approval request numbers must be finite")
         return value
     if isinstance(value, PurePath):
-        return {"$path": value.as_posix()}
+        return {"$path": _bounded_request_text(value.as_posix(), budget)}
     if isinstance(value, Mapping):
         if len(value) > 4096:
             raise ValueError("approval request objects contain too many keys")
@@ -132,10 +146,7 @@ def _canonical_request_value(value: object, *, depth: int, budget: dict[str, int
         for key, item in value.items():
             if type(key) is not str or not key:
                 raise TypeError("approval request object keys must be non-empty strings")
-            try:
-                key.encode("utf-8")
-            except UnicodeEncodeError as exc:
-                raise ValueError("approval request keys must be valid UTF-8") from exc
+            _bounded_request_text(key, budget)
             normalized[key] = _canonical_request_value(
                 item, depth=depth + 1, budget=budget
             )
@@ -182,7 +193,9 @@ def canonical_request_digest(
     if not isinstance(capability, str) or not CAPABILITY_RE.fullmatch(capability):
         raise ValueError("capability must be a dotted lowercase identifier")
     _validate_label(resource, "resource", 1024)
-    normalized = _canonical_request_value(arguments, depth=0, budget={"nodes": 0})
+    normalized = _canonical_request_value(
+        arguments, depth=0, budget={"nodes": 0, "string_bytes": 0}
+    )
     payload = {
         "version": 1,
         "operation": operation,

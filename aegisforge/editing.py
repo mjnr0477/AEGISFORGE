@@ -223,6 +223,16 @@ def _validate_text_target(path: PurePosixPath, raw: bytes, info: os.stat_result)
         raise EditPlanError(f"edit target is not valid UTF-8 text: {path.as_posix()}") from exc
 
 
+def _unique_match_count(text: str, needle: str) -> int:
+    """Count overlapping occurrences so ambiguous patches are never guessed."""
+    if not needle:
+        return 0
+    return sum(
+        1 for position in range(len(text) - len(needle) + 1)
+        if text.startswith(needle, position)
+    )
+
+
 def _make_diff(path: str, original: str, replacement: str) -> str:
     return "".join(difflib.unified_diff(
         original.splitlines(keepends=True),
@@ -286,7 +296,7 @@ def preview_text_edits(
             if _sha256(original_bytes) != digest:
                 raise EditPlanError(f"stale edit plan: SHA-256 changed for {normalized}")
             original_text = _validate_text_target(relative, original_bytes, info)
-            occurrences = original_text.count(needle)
+            occurrences = _unique_match_count(original_text, needle)
             if occurrences != 1:
                 raise EditPlanError(
                     f"edit {index} requires exactly one match in {normalized}; found {occurrences}"
@@ -346,7 +356,7 @@ def apply_text_edits(
             original_text = _validate_text_target(relative, original_bytes, info)
             if _sha256(original_bytes) != edit["expected_sha256"]:
                 raise EditPlanError(f"stale edit plan: SHA-256 changed for {edit['path']}")
-            if original_text.count(edit["find"]) != 1:
+            if _unique_match_count(original_text, edit["find"]) != 1:
                 raise EditPlanError(f"edit requires exactly one match at apply time: {edit['path']}")
             new_text = original_text.replace(edit["find"], edit["replace"], 1)
             proposal = RepairProposal(

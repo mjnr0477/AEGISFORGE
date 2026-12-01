@@ -974,7 +974,7 @@ def apply_repairs(
                     replacement_bytes = proposal.replacement.encode("utf-8")
                 except UnicodeError as exc:
                     raise RuntimeError(f"Controlled edits require valid UTF-8 text: {proposal.path}") from exc
-                if original_text != proposal.original or not replacement_bytes or len(replacement_bytes) > MAX_FILE_BYTES:
+                if original_text != proposal.original or len(replacement_bytes) > MAX_FILE_BYTES:
                     raise RuntimeError(f"Invalid controlled-edit content: {proposal.path}")
                 expected_diff = "".join(difflib.unified_diff(
                     proposal.original.splitlines(keepends=True),
@@ -984,6 +984,9 @@ def apply_repairs(
                 ))
                 if proposal.diff != expected_diff or proposal.original == proposal.replacement:
                     raise RuntimeError(f"Controlled-edit diff/content mismatch: {proposal.path}")
+                total_bytes += len(replacement_bytes)
+                if total_bytes > MAX_TOTAL_BYTES:
+                    raise ValueError(f"repair source/replacement budget exceeds {MAX_TOTAL_BYTES} bytes")
             else:
                 if proposal.expected_sha256 is not None:
                     raise RuntimeError("expected_sha256 is reserved for controlled-edit proposals")

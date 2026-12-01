@@ -8,6 +8,7 @@ from . import __version__
 from .autonomy import create_local_registry, run_audit_mission
 from .baselines import compare_with_baseline, create_baseline, load_baseline
 from .models import SEVERITY_ORDER
+from .discovery import discover_project
 from .project_map import build_project_map
 from .reporters import to_json, to_markdown, to_sarif, to_text
 from .repairs import apply_repairs, propose_repairs
@@ -24,6 +25,11 @@ def build_parser() -> argparse.ArgumentParser:
     project_map.add_argument("target", help="Local project directory")
     project_map.add_argument("--format", choices=("text", "json"), default="text")
     project_map.add_argument("--output", help="Write the index to a file instead of stdout")
+
+    inspect = commands.add_parser("inspect", help="Discover supported project ecosystems, entrypoints, tests and delivery tooling without executing code")
+    inspect.add_argument("target", help="Local project directory")
+    inspect.add_argument("--format", choices=("text", "json"), default="text")
+    inspect.add_argument("--output", help="Write the inventory to this file instead of stdout")
 
     scan = commands.add_parser("scan", help="Scan a local project directory")
     scan.add_argument("target", help="Directory you own or are authorized to assess")
@@ -78,6 +84,31 @@ def _write_report(report: str, destination: str | None) -> int:
         return 2
     print(f"Report written to {path}")
     return 0
+
+def _run_inspect(args: argparse.Namespace) -> int:
+    inventory = discover_project(args.target)
+    if args.format == "json":
+        report = json.dumps(inventory.to_dict(), indent=2, ensure_ascii=False) + "\\n"
+    else:
+        lines = [
+            "AegisForge project discovery",
+            f"Files inspected: {inventory.files_seen}",
+            "Project types: " + (", ".join(inventory.project_types) or "unknown"),
+            "Manifests: " + (", ".join(inventory.markers) or "none found"),
+            "Entrypoints: " + (", ".join(inventory.entrypoints) or "none found"),
+            "Test directories: " + (", ".join(inventory.test_directories) or "none found"),
+            "CI files: " + (", ".join(inventory.ci_files) or "none found"),
+            "Container files: " + (", ".join(inventory.container_files) or "none found"),
+            "Infrastructure paths: " + (", ".join(inventory.infrastructure_paths) or "none found"),
+            "Package scripts: " + (", ".join(inventory.package_scripts) or "none found"),
+        ]
+        if inventory.warnings:
+            lines.extend(["", "WARNINGS:"] + [f"  {item}" for item in inventory.warnings])
+        report = "\\n".join(lines) + "\\n"
+    status = _write_report(report, args.output)
+    if status:
+        return status
+    return 2 if inventory.warnings else 0
 
 def _run_scan(args: argparse.Namespace) -> int:
     result = scan_directory(args.target)

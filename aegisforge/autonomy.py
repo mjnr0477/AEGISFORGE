@@ -17,6 +17,7 @@ from typing import Any, Callable, Mapping
 from .authority import CAPABILITY_RE, AuthorityKernel
 from .engine import run_repair_trial
 from .engineering import build_engineering_plan, discover_project, run_python_tests
+from .editing import apply_text_edits, preview_text_edits
 from .models import Finding, ScanResult
 from .project_map import ProjectMap, build_project_map
 from .repairs import RepairProposal, apply_repairs, propose_repairs
@@ -313,6 +314,20 @@ def _approved_test_handler(
     )
 
 
+def _approved_edit_handler(
+    target: str | Path,
+    edits: Any,
+    backup_dir: str | Path | None = None,
+):
+    """Registry adapter: a consumed Authority Kernel token authorizes the write."""
+    return apply_text_edits(
+        target,
+        edits,
+        approved=True,
+        backup_dir=backup_dir,
+    )
+
+
 def create_local_registry() -> ToolRegistry:
     """Create the built-in, offline tool set."""
     registry = ToolRegistry()
@@ -379,6 +394,22 @@ def create_local_registry() -> ToolRegistry:
         mutates=True,
         capability="project.repair",
         scope_resolver=_project_repair_resource,
+    ))
+    registry.register(ActionTool(
+        "preview_text_edits",
+        "Validate unique, hash-preconditioned in-project text edits and return a diff without writing files.",
+        preview_text_edits,
+        mutates=False,
+        capability="project.inspect",
+        scope_resolver=_project_resource,
+    ))
+    registry.register(ActionTool(
+        "apply_text_edits",
+        "Apply hash-checked text edits through durable backups, journaled atomic writes, verification and rollback.",
+        _approved_edit_handler,
+        mutates=True,
+        capability="project.edit.apply",
+        scope_resolver=_project_resource,
     ))
     return registry
 

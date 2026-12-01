@@ -6,6 +6,7 @@ atomic replacement, post-write verification, rollback and recovery.
 """
 from __future__ import annotations
 
+import ast
 import difflib
 import hashlib
 import json
@@ -183,7 +184,25 @@ def _validate_relative_path(value: str) -> PurePosixPath:
         or any(part in {"", ".", ".."} for part in relative.parts)
     ):
         raise EditPlanError(f"edit path must be a canonical in-project relative POSIX path: {value!r}")
+    reserved = {".aegisforge", ".git", ".hg", ".svn"}
+    if any(part.lower() in reserved for part in relative.parts):
+        raise EditPlanError(f"refusing to edit repository/tool metadata: {value!r}")
     return relative
+
+
+def _validate_candidate_text(path: PurePosixPath, text: str) -> None:
+    """Perform non-executing syntax checks where the format is unambiguous."""
+    suffix = Path(path.name).suffix.lower()
+    if suffix in {".py", ".pyw"}:
+        try:
+            ast.parse(text, filename=path.as_posix())
+        except (SyntaxError, ValueError, TypeError) as exc:
+            raise EditPlanError(f"edited Python source does not parse: {path.as_posix()}") from exc
+    elif suffix == ".json":
+        try:
+            json.loads(text)
+        except (json.JSONDecodeError, RecursionError) as exc:
+            raise EditPlanError(f"edited JSON file is invalid: {path.as_posix()}") from exc
 
 
 def _validate_text_target(path: PurePosixPath, raw: bytes, info: os.stat_result) -> str:
@@ -278,6 +297,7 @@ def preview_text_edits(
             new_bytes = new_text.encode("utf-8")
             if len(new_bytes) > MAX_EDIT_BYTES:
                 raise EditPlanError(f"edited file exceeds {MAX_EDIT_BYTES} bytes: {normalized}")
+            _validate_candidate_text(relative, new_text)
             total_bytes += len(original_bytes) + len(new_bytes)
             if total_bytes > MAX_TOTAL_EDIT_BYTES:
                 raise EditPlanError(f"edit batch exceeds {MAX_TOTAL_EDIT_BYTES} total bytes")

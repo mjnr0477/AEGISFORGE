@@ -269,6 +269,8 @@ def main(argv=None) -> int:
             return _run_tools(args)
         if args.command == "mission" and args.mission_action == "audit":
             return _run_mission(args)
+        if args.command == "inspect":
+            return _run_inspect(args)
         if args.command == "scan":
             return _run_scan(args)
         if args.command == "map":

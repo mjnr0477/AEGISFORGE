@@ -100,3 +100,13 @@ Next: extend data-flow analysis across more language constructs and frameworks, 
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+
+### Discover an unfamiliar project
+
+~~~bash
+aegisforge inspect ./my-project
+aegisforge inspect ./my-project --format json --output project-inventory.json
+~~~
+
+Project discovery inventories common manifests for Python, JavaScript/TypeScript, Rust, Go, Java/Kotlin, Dart/Flutter, PHP, Ruby, and .NET. It also reports common entrypoints, test directories, CI workflows, container files, infrastructure folders, and names of package scripts. It does not execute scripts, import project code, install dependencies, or modify files. Discovery is bounded and skips symlinks and common dependency/build directories; warnings mean the inventory may be incomplete.

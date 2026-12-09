@@ -62,6 +62,21 @@ class ToolRegistryTests(unittest.TestCase):
                 )
             self.assertFalse(marker.exists())
 
+            missing_id_binding = registry.authorization_request(
+                "run_python_tests", root, timeout_seconds=timeout_seconds,
+            )
+            missing_id_token = authority.issue_approval(
+                subject="operator", approver="owner", **missing_id_binding,
+            )
+            with self.assertRaisesRegex(ValueError, "explicit discovered test_id"):
+                registry.call_authorized(
+                    "run_python_tests", root,
+                    timeout_seconds=timeout_seconds,
+                    authority=authority, subject="operator",
+                    approval_token=missing_id_token,
+                )
+            self.assertFalse(marker.exists())
+
             binding = registry.authorization_request(
                 "run_python_tests", root,
                 test_id=test_id, timeout_seconds=timeout_seconds,

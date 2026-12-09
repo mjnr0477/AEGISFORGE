@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from .engineering import build_engineering_plan, discover_project, run_python_tests
 from .models import Finding, ScanResult
 from .project_map import ProjectMap, build_project_map
 from .repairs import RepairProposal, apply_repairs, propose_repairs
@@ -64,9 +65,40 @@ class ToolRegistry:
             for item in sorted(self._tools.values(), key=lambda item: item.name)
         ]
 
+def _approved_test_handler(
+    target: str | Path,
+    test_id: str | None = None,
+    timeout_seconds: int = 120,
+):
+    """Registry adapter: the registry approval gate is the only approval input."""
+    return run_python_tests(
+        target,
+        test_id=test_id,
+        timeout_seconds=timeout_seconds,
+        approve_execution=True,
+    )
+
 def create_local_registry() -> ToolRegistry:
     """Create the built-in, offline tool set."""
     registry = ToolRegistry()
+    registry.register(ActionTool(
+        "discover_project",
+        "Inventory supported project files and identify manifests, stacks, entrypoints, and Python tests without executing them.",
+        discover_project,
+        mutates=False,
+    ))
+    registry.register(ActionTool(
+        "plan_engineering_work",
+        "Create a deterministic dependency-ordered engineering plan without executing project code.",
+        build_engineering_plan,
+        mutates=False,
+    ))
+    registry.register(ActionTool(
+        "run_python_tests",
+        "Execute a discovered standard-library unittest suite; project code runs with the current user's permissions and explicit mutation approval is required.",
+        _approved_test_handler,
+        mutates=True,
+    ))
     registry.register(ActionTool(
         "scan_project",
         "Read and statically analyze supported source and configuration files in a local directory.",

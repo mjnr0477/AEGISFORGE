@@ -146,6 +146,15 @@ class MissionRunnerTests(unittest.TestCase):
             self.assertEqual(len(proposal_steps),1)
             self.assertEqual(proposal_steps[0].status,"skipped")
 
+    def test_builtin_registry_exposes_discovery_plan_and_approval_gated_tests(self):
+        registry = create_local_registry()
+        catalog = {item["name"]: item for item in registry.describe()}
+        self.assertFalse(catalog["discover_project"]["mutates"])
+        self.assertFalse(catalog["plan_engineering_work"]["mutates"])
+        self.assertTrue(catalog["run_python_tests"]["mutates"])
+        with self.assertRaisesRegex(ToolPermissionError, "explicit approval"):
+            registry.call("run_python_tests", "/tmp")
+
     def test_custom_registry_mutation_gate_is_used(self):
         registry=create_local_registry()
         catalog=registry.describe()

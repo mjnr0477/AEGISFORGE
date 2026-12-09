@@ -87,7 +87,7 @@ Only execute tests from a project you own or trust, using the explicit approval 
 aegisforge test ./project --run
 ~~~
 
-Test execution is not sandboxed and runs with the current user's filesystem and network permissions. It is bounded by a 1–300 second timeout and a 64 KiB captured-output limit. The autonomous registry additionally requires the exact-scope `project.test.execute` grant and a single-use approval token issued after host-authenticated consent.
+Test execution is not sandboxed and runs with the current user's filesystem and network permissions. It is bounded by a 1–300 second timeout and a 64 KiB captured-output limit. The autonomous registry additionally requires the exact-scope `project.test.execute` grant and a single-use approval token issued after host-authenticated consent. The host must pass an explicit discovered test ID and timeout to both the approval-binding request and the authorized call.
 Automated integration tests must prove that execution does not occur without approval, a token for one project cannot execute tests in another project, and a consumed token cannot execute a second test run.
 
 ## Authority and adapter workflows

@@ -186,9 +186,82 @@ def analyze_text(text: str, rel_path: str) -> list[Finding]:
         findings.extend(_terraform_ingress_findings(text, rel_path))
     return findings
 
+def _python_scope_bound_names(scope: ast.AST) -> set[str]:
+    """Collect names bound in one function/class/lambda scope, excluding nested scopes."""
+    bound: set[str] = set()
+    global_names: set[str] = set()
+    nonlocal_names: set[str] = set()
+
+    def visit(node: ast.AST) -> None:
+        if isinstance(node, ast.Name):
+            if isinstance(node.ctx, (ast.Store, ast.Del)):
+                bound.add(node.id)
+            return
+        if isinstance(node, ast.arg):
+            bound.add(node.arg)
+            return
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            if node is not scope:
+                bound.add(node.name)
+                return
+            for statement in node.body:
+                visit(statement)
+            return
+        if isinstance(node, ast.Lambda):
+            if node is scope:
+                visit(node.body)
+            return
+        if isinstance(node, ast.Import):
+            for item in node.names:
+                bound.add(item.asname or item.name.split(".", 1)[0])
+            return
+        if isinstance(node, ast.ImportFrom):
+            for item in node.names:
+                if item.name != "*":
+                    bound.add(item.asname or item.name)
+            return
+        if isinstance(node, ast.Global):
+            global_names.update(node.names)
+            return
+        if isinstance(node, ast.Nonlocal):
+            nonlocal_names.update(node.names)
+            return
+        if isinstance(node, ast.ExceptHandler):
+            if node.name:
+                bound.add(node.name)
+            if node.type:
+                visit(node.type)
+            for statement in node.body:
+                visit(statement)
+            return
+        for child in ast.iter_child_nodes(node):
+            visit(child)
+
+    arguments = getattr(scope, "args", None)
+    if arguments is not None:
+        for argument in (
+            *arguments.posonlyargs,
+            *arguments.args,
+            *arguments.kwonlyargs,
+        ):
+            visit(argument)
+        if arguments.vararg:
+            visit(arguments.vararg)
+        if arguments.kwarg:
+            visit(arguments.kwarg)
+    body = getattr(scope, "body", None)
+    if isinstance(body, list):
+        for statement in body:
+            visit(statement)
+    elif isinstance(body, ast.AST):
+        visit(body)
+    return bound - global_names - nonlocal_names
+
+
 class _PythonVisitor(ast.NodeVisitor):
     def __init__(self, path: str, lines: list[str]):
         self.path, self.lines, self.findings = path, lines, []
+        self.aliases: dict[str, str] = {}
     @staticmethod
     def _name(node: ast.AST) -> str:
         if isinstance(node, ast.Name):
@@ -197,6 +270,112 @@ class _PythonVisitor(ast.NodeVisitor):
             parent = _PythonVisitor._name(node.value)
             return f"{parent}.{node.attr}" if parent else node.attr
         return ""
+    def _canonical_name(self, node: ast.AST) -> str:
+        name = self._name(node)
+        if not name:
+            return ""
+        first, dot, rest = name.partition(".")
+        replacement = self.aliases.get(first, first)
+        return replacement + (dot + rest if dot else "")
+    def _visit_scoped(self, node: ast.AST) -> None:
+        previous_aliases = self.aliases.copy()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            # Decorators, defaults, and annotations are evaluated outside the function scope.
+            for expression in node.decorator_list:
+                self.visit(expression)
+            for expression in (*node.args.defaults, *(item for item in node.args.kw_defaults if item)):
+                self.visit(expression)
+            arguments = (
+                *node.args.posonlyargs,
+                *node.args.args,
+                *node.args.kwonlyargs,
+            )
+            for argument in (*arguments, node.args.vararg, node.args.kwarg):
+                if argument is not None and argument.annotation is not None:
+                    self.visit(argument.annotation)
+            if node.returns is not None:
+                self.visit(node.returns)
+            bound_names = _python_scope_bound_names(node)
+            self.aliases = {
+                name: value for name, value in previous_aliases.items()
+                if name not in bound_names
+            }
+            try:
+                for statement in node.body:
+                    self.visit(statement)
+            finally:
+                self.aliases = previous_aliases
+            return
+        if isinstance(node, ast.Lambda):
+            for expression in (*node.args.defaults, *(item for item in node.args.kw_defaults if item)):
+                self.visit(expression)
+            bound_names = _python_scope_bound_names(node)
+            self.aliases = {
+                name: value for name, value in previous_aliases.items()
+                if name not in bound_names
+            }
+            try:
+                self.visit(node.body)
+            finally:
+                self.aliases = previous_aliases
+            return
+        bound_names = _python_scope_bound_names(node)
+        self.aliases = {
+            name: value for name, value in previous_aliases.items()
+            if name not in bound_names
+        }
+        try:
+            self.generic_visit(node)
+        finally:
+            self.aliases = previous_aliases
+
+    def visit_Lambda(self, node: ast.Lambda) -> None:
+        self._visit_scoped(node)
+
+    def visit_Name(self, node: ast.Name) -> None:
+        if isinstance(node.ctx, (ast.Store, ast.Del)):
+            self.aliases.pop(node.id, None)
+    def visit_Import(self, node: ast.Import) -> None:
+        for item in node.names:
+            if item.asname:
+                self.aliases[item.asname] = item.name
+            else:
+                bound_name = item.name.split(".", 1)[0]
+                self.aliases[bound_name] = bound_name
+        self.generic_visit(node)
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        module = node.module or ""
+        for item in node.names:
+            local_name = item.asname or item.name
+            self.aliases[local_name] = f"{module}.{item.name}" if module else item.name
+        self.generic_visit(node)
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        previous_aliases = self.aliases.copy()
+        for expression in (*node.decorator_list, *node.bases):
+            self.visit(expression)
+        for keyword in node.keywords:
+            self.visit(keyword.value)
+        class_bindings = _python_scope_bound_names(node)
+        class_aliases = {
+            name: value for name, value in previous_aliases.items()
+            if name not in class_bindings
+        }
+        try:
+            for statement in node.body:
+                if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    # Methods resolve globals from the enclosing module, not the class namespace.
+                    self.aliases = previous_aliases.copy()
+                    self.visit(statement)
+                else:
+                    self.aliases = class_aliases.copy()
+                    self.visit(statement)
+                    class_aliases = self.aliases.copy()
+        finally:
+            self.aliases = previous_aliases
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        self._visit_scoped(node)
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+        self._visit_scoped(node)
     def add(self, rule_id: str, node: ast.AST, confidence: str = "medium") -> None:
         line = getattr(node, "lineno", 1)
         evidence = self.lines[line-1].strip() if 0 < line <= len(self.lines) else "source expression"
@@ -212,7 +391,7 @@ class _PythonVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_Call(self, node: ast.Call) -> None:
-        func = self._name(node.func)
+        func = self._canonical_name(node.func)
         if func in {"eval", "exec", "builtins.eval", "builtins.exec"}:
             self.add("AF-PY-001", node, "high")
         if func in {"subprocess.run", "subprocess.call", "subprocess.Popen", "subprocess.check_call", "subprocess.check_output"}:

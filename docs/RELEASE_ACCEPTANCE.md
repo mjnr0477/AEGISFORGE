@@ -122,7 +122,7 @@ The server is loopback-only. Uploaded archives are bounded, validated, scanned l
 
 A release candidate must satisfy all of the following on the exact final commit:
 
-- Python unit suite passes on Python 3.10, 3.11, 3.12, and 3.13.
+- Python unit suite passes on Python 3.10, 3.11, 3.12, 3.13, and 3.14.
 - Browser JavaScript syntax validation passes.
 - Wheel packaging succeeds and includes all browser assets and the simulator console entry point.
 - The browser workbench version label matches the installed package version (`v0.5.0`).
@@ -157,8 +157,8 @@ The integration tests cover preview read-only behavior, stale hashes, duplicate/
 - Authenticate the operator and approver in the host application; the Authority Kernel does not authenticate identities. Do not expose approval issuance to untrusted clients.
 - Use one writer process per authority audit log. The hash chain is tamper-evident, but the synchronization lock is process-local and does not serialize independent processes.
 - Keep the browser workbench loopback-only. It is not a remote multi-user service.
-- The verified CI platform is Ubuntu/Linux with Python 3.10–3.13. Baseline and repair writes fail closed when required descriptor-relative filesystem primitives are unavailable; Windows and macOS still require independent validation.
-- GitHub Actions are pinned to immutable commit SHAs. A dependency-audit job and pinned build environment remain follow-up work; the project currently has no declared runtime dependencies.
+- The verified CI platform is Ubuntu/Linux with Python 3.10–3.14. Baseline and repair writes fail closed when required descriptor-relative filesystem primitives are unavailable; Windows and macOS still require independent validation.
+- GitHub Actions use actions/checkout v7.0.1 and actions/setup-python v7.1.0, pinned to immutable commit SHAs. A dependency-audit job and pinned build environment remain follow-up work; the project currently has no declared runtime dependencies.
 - Verify repository branch protection/rulesets in GitHub settings before accepting outside contributions or enabling automatic merges. The integration audit could not verify that `main` is protected.
 
 ## Explicit release boundaries

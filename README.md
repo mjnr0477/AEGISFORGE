@@ -107,7 +107,7 @@ aegisforge test ./my-project --test-id python-unittest-tests
 aegisforge test ./my-project --run
 ~~~
 
-The test command previews discovered standard-library `unittest` suites by default. `--run` is an explicit instruction to execute the selected project tests; multiple suites require `--test-id`. Execution has a 1–300 second timeout, a 64 KiB output cap, a reduced child environment, and process-group cleanup on POSIX. **This is not a sandbox:** tests run with the current user's filesystem and network permissions and can cause side effects. Only run tests from projects you own or trust. When invoked through the autonomous local tool registry, execution additionally requires the `project.test.execute` capability, an exact project-scope grant, and a one-time approval token issued after host-authenticated consent.
+The test command previews discovered standard-library `unittest` suites by default. `--run` is an explicit instruction to execute the selected project tests; multiple suites require `--test-id`. Execution has a 1–300 second timeout, a 64 KiB output cap, a reduced child environment, and process-group cleanup on POSIX. **This is not a sandbox:** tests run with the current user's filesystem and network permissions and can cause side effects. Only run tests from projects you own or trust. When invoked through the autonomous local tool registry, execution additionally requires the `project.test.execute` capability, an exact project-scope grant, and a one-time approval token issued after host-authenticated consent. The host must explicitly select a discovered `test_id` and include that ID and `timeout_seconds` in both `authorization_request()` and `call_authorized()`; implicit suite selection is refused.
 
 ### Controlled engineering trials
 

@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 from aegisforge.authority import AuthorityKernel, CapabilitySpec, Grant, DEFAULT_CAPABILITIES
 from aegisforge.repairs import propose_repairs
+from aegisforge.engineering import discover_project
 from aegisforge.autonomy import (
     ActionTool,
     ToolApprovalRequired,
@@ -45,6 +46,8 @@ class ToolRegistryTests(unittest.TestCase):
                 [Grant("operator", "project.test.execute", resource, now + timedelta(minutes=5))],
             )
             registry = create_local_registry()
+            test_id = discover_project(root).test_commands[0].test_id
+            timeout_seconds = 120
             catalog = {item["name"]: item for item in registry.describe()}
             self.assertFalse(catalog["discover_project"]["mutates"])
             self.assertFalse(catalog["plan_engineering_work"]["mutates"])
@@ -54,11 +57,15 @@ class ToolRegistryTests(unittest.TestCase):
             with self.assertRaises(ToolApprovalRequired):
                 registry.call_authorized(
                     "run_python_tests", root,
+                    test_id=test_id, timeout_seconds=timeout_seconds,
                     authority=authority, subject="operator",
                 )
             self.assertFalse(marker.exists())
 
-            binding = registry.authorization_request("run_python_tests", root)
+            binding = registry.authorization_request(
+                "run_python_tests", root,
+                test_id=test_id, timeout_seconds=timeout_seconds,
+            )
             token = authority.issue_approval(
                 subject="operator",
                 approver="owner",
@@ -79,6 +86,7 @@ class ToolRegistryTests(unittest.TestCase):
             with self.assertRaises(ToolPermissionError):
                 registry.call_authorized(
                     "run_python_tests", other_root,
+                    test_id=test_id, timeout_seconds=timeout_seconds,
                     authority=authority,
                     subject="operator",
                     approval_token=token,
@@ -88,7 +96,7 @@ class ToolRegistryTests(unittest.TestCase):
             with self.assertRaisesRegex(ToolPermissionError, "approval_request_mismatch"):
                 registry.call_authorized(
                     "run_python_tests", root,
-                    timeout_seconds=1,
+                    test_id=test_id, timeout_seconds=1,
                     authority=authority,
                     subject="operator",
                     approval_token=token,
@@ -97,6 +105,7 @@ class ToolRegistryTests(unittest.TestCase):
 
             result = registry.call_authorized(
                 "run_python_tests", root,
+                test_id=test_id, timeout_seconds=timeout_seconds,
                 authority=authority,
                 subject="operator",
                 approval_token=token,

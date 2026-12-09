@@ -343,7 +343,9 @@ def _approved_test_handler(
     test_id: str | None = None,
     timeout_seconds: int = 120,
 ):
-    """Registry adapter: the Authority Kernel approval is the only approval input."""
+    """Registry adapter: require an explicitly selected suite in the approved request."""
+    if type(test_id) is not str or not test_id.strip():
+        raise ValueError("authorized test execution requires an explicit discovered test_id")
     return run_python_tests(
         target,
         test_id=test_id,

@@ -131,6 +131,7 @@ class ToolRegistryTests(unittest.TestCase):
             with self.assertRaises(ToolPermissionError):
                 registry.call_authorized(
                     "run_python_tests", root,
+                    test_id=test_id, timeout_seconds=timeout_seconds,
                     authority=authority,
                     subject="operator",
                     approval_token=token,

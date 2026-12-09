@@ -18,6 +18,9 @@ class MissionCLITests(unittest.TestCase):
         self.assertIn("scan_project",by_name)
         self.assertFalse(by_name["scan_project"]["mutates"])
         self.assertTrue(by_name["apply_supported_repairs"]["mutates"])
+        self.assertEqual(by_name["scan_project"]["capability"], "project.inspect")
+        self.assertTrue(by_name["scan_project"]["scope_bound"])
+        self.assertEqual(by_name["apply_supported_repairs"]["capability"], "project.repair")
 
     def test_mission_preview_does_not_modify_files(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -45,6 +48,17 @@ class MissionCLITests(unittest.TestCase):
             self.assertEqual(payload["status"],"completed")
             self.assertEqual(source.read_text(encoding="utf-8"),"DEBUG=false\n")
             self.assertEqual(len(payload["applied_backups"]),1)
+
+    def test_mission_text_reports_circular_import_group_count(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp)
+            (root/"alpha.py").write_text("import beta\n",encoding="utf-8")
+            (root/"beta.py").write_text("import alpha\n",encoding="utf-8")
+            output=io.StringIO()
+            with contextlib.redirect_stdout(output):
+                status=main(["mission","audit",str(root)])
+        self.assertEqual(status,0)
+        self.assertIn("1 circular import group",output.getvalue())
 
     def test_mission_incomplete_scan_returns_operational_error(self):
         with tempfile.TemporaryDirectory() as temp:

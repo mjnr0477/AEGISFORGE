@@ -179,21 +179,34 @@ For a repair, the host must first authenticate the approver and obtain explicit 
 ~~~python
 from pathlib import Path
 
+from aegisforge.autonomy import create_local_registry, run_audit_mission
+
 target = Path("./my-project").expanduser().resolve()
-resource = f"project:{target.as_posix()}"
-token = kernel.issue_approval(
-    subject="authenticated-user-id",
-    capability="project.repair",
-    resource=resource,
-    approver="authenticated-approver-id",
+subject = "authenticated-user-id"
+registry = create_local_registry()
+
+# First run the read-only workflow to produce the exact repair proposals.
+preview = run_audit_mission(
+    target, registry=registry, authority=kernel, subject=subject
 )
-result = run_audit_mission(
-    target,
-    apply_supported_repairs=True,
-    authority=kernel,
-    subject="authenticated-user-id",
-    approval_token=token,
-)
+if preview.status == "approval_required":
+    # Present these exact proposals/diffs to the authenticated approver.
+    binding = registry.authorization_request(
+        "apply_supported_repairs", target, preview.proposed_repairs, None
+    )
+    token = kernel.issue_approval(
+        subject=subject,
+        approver="authenticated-approver-id",
+        **binding,
+    )
+    result = run_audit_mission(
+        target,
+        apply_supported_repairs=True,
+        registry=registry,
+        authority=kernel,
+        subject=subject,
+        approval_token=token,
+    )
 ~~~
 
 A token is single-use and must be newly issued after a fresh approval. The host remains responsible for authentication, policy-file protection, and presenting the proposed diff to the approver. The legacy CLI mission mode remains available for local workflows; it does not authenticate users and is not a substitute for the host-integrated Authority Kernel path.
@@ -218,7 +231,7 @@ The capability vocabulary is `project.inspect`, `project.repair`, `service.inspe
 
 Run the interactive local simulator with `aegisforge-sim-demo` after installation, or `python examples/simulation_demo.py` from a source checkout. It demonstrates the read path and asks for a separate confirmation before each simulated mutation. Its fixed subject/approver labels are demo placeholders, not authentication; a real host must authenticate both identities before issuing an approval token. The demo writes its decision ledger to `.aegisforge/simulation-audit.jsonl`.
 
-Python integrations can route a registered local tool through `ToolRegistry.call_authorized`, which checks the tool's declared capability and mutation classification before invoking its handler. The legacy `ToolRegistry.call()` method is read-only; its old `approve_mutation` boolean no longer grants write access, and mutation calls are rejected unless they use the authority-gated method. That path snapshots supported input containers before scope resolution and passes the same immutable snapshot to the handler, preventing caller-side list/dictionary changes between authorization and execution. Capabilities marked as mutating need an active grant plus a short-lived, exact-scope, single-use approval token. The host must authenticate the caller identity and the approver, protect the policy file from untrusted writes, and obtain explicit human consent before calling the Python API's `issue_approval` method. The kernel and CLI do not authenticate identities; the CLI's `--subject` value is only an asserted label for policy evaluation. `issue_approval` is not an authentication system and must never be exposed directly to unauthenticated clients. The CLI check intentionally cannot manufacture or pass mutation approvals, so it denies mutating checks with `approval_required`.
+Python integrations can route a registered local tool through `ToolRegistry.call_authorized`, which checks the tool's declared capability and mutation classification before invoking its handler. The legacy `ToolRegistry.call()` method is read-only; its old `approve_mutation` boolean no longer grants write access, and mutation calls are rejected unless they use the authority-gated method. That path snapshots supported input containers before scope resolution and passes the same immutable snapshot to the handler, preventing caller-side list/dictionary changes between authorization and execution. Capabilities marked as mutating need an active grant plus a short-lived, single-use approval token bound to a canonical SHA-256 digest of the exact operation, resource, and normalized arguments. `ToolRegistry.authorization_request()` supplies the binding; the host must display the matching operation/diff and authenticate the approver before issuing the token. A token for a different payload is rejected even when the capability and project are unchanged. The host must authenticate the caller identity and the approver, protect the policy file from untrusted writes, and obtain explicit human consent before calling the Python API's `issue_approval` method. The kernel and CLI do not authenticate identities; the CLI's `--subject` value is only an asserted label for policy evaluation. `issue_approval` is not an authentication system and must never be exposed directly to unauthenticated clients. The CLI check intentionally cannot manufacture or pass mutation approvals, so it denies mutating checks with `approval_required`.
 
 When an audit path is configured (and always for the CLI), approvals and authorization decisions append to a local JSONL hash chain. Authorized adapter and local-tool invocations also append an execution_started event before the handler and a linked execution_result event afterward, with succeeded/failed/timed_out outcome, elapsed milliseconds, and exception class only (not raw output or exception text). Python callers that omit an audit path retain events only in process memory; production hosts should configure a persistent path. Detected edits, reordering, truncation after the process has loaded the log, oversized files (over 16 MiB), append attempts that would exceed the cap, or write failures block authorization or the next execution phase. A handler that raises may have performed partial side effects. A start without a result means the operation's final outcome is unknown; hosts can list these records with `AuthorityKernel.pending_executions()` and must reconcile the target before retrying. If the final result cannot be recorded, the authorized caller receives a reconciliation error rather than a normal success response. The hash chain is tamper-evident, not tamper-proof against a privileged attacker who can rewrite the entire log. Use one process per audit log. The CLI returns exit code 0 for allow, 1 for deny, and 2 for an operational or policy error.
 

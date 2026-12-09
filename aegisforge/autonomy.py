@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .models import Finding, ScanResult
+from .discovery import discover_project
 from .project_map import ProjectMap, build_project_map
 from .repairs import RepairProposal, apply_repairs, propose_repairs
 from .scanner import scan_directory

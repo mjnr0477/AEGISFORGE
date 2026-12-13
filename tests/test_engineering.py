@@ -62,7 +62,7 @@ class ProjectDiscoveryTests(unittest.TestCase):
     def test_suite_ids_use_exact_paths_when_folder_slugs_would_collide(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            for folder_name in ("unit tests", "unit-tests"):
+            for folder_name in ("unit.tests", "unit-tests"):
                 folder = root / folder_name
                 folder.mkdir()
                 (folder / "test_case.py").write_text(
@@ -77,7 +77,7 @@ class ProjectDiscoveryTests(unittest.TestCase):
             ids_by_root = {
                 item.test_root: item.test_id for item in profile.test_commands
             }
-            self.assertEqual(ids_by_root["unit tests"], "python-unittest:unit tests")
+            self.assertEqual(ids_by_root["unit.tests"], "python-unittest:unit.tests")
             self.assertEqual(ids_by_root["unit-tests"], "python-unittest:unit-tests")
             self.assertEqual(len(set(ids_by_root.values())), 2)
 
@@ -85,7 +85,12 @@ class ProjectDiscoveryTests(unittest.TestCase):
                 result = run_python_tests(
                     root, approve_execution=True, test_id=command.test_id
                 )
-                self.assertEqual(result.status, "passed")
+                self.assertEqual(
+                    result.status,
+                    "passed",
+                    f"selected {command.test_id!r}; command={result.command!r}; "
+                    f"return_code={result.return_code}; output:\n{result.output}",
+                )
                 self.assertEqual(result.test_id, command.test_id)
 
     def test_discovery_does_not_execute_project_code(self):

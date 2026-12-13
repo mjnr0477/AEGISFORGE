@@ -58,7 +58,7 @@ The scanner follows common Flask, ASGI and Django request expressions, `input()`
 
 A separate demonstration site lives in `hosted-preview/`. It contains fixed illustrative reports so visitors can explore the findings layout, severity filters, project summaries, and JSON export without uploading source code. The fixtures are not live scan results. The preview has no upload input, scanning endpoint, account flow, or remote execution; its Content Security Policy blocks network connections from the page.
 
-Host this directory only as a static site (root directory `hosted-preview`, no build command, publish directory `.`). Do not deploy it as a web service or connect it to the local scanner. Real project scanning remains local to the user's device.
+Host this directory only as a static site from the repository root (no build command, publish directory `hosted-preview`). Do not deploy it as a web service or connect it to the local scanner. Real project scanning remains local to the user's device.
 
 ### Local browser workbench
 

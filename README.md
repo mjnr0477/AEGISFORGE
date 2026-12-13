@@ -59,6 +59,16 @@ The project map indexes Python modules, imports, classes, functions, and syntact
 
 The scanner follows common Flask, ASGI and Django request expressions, `input()`, and `sys.argv` through simple local assignments and supported async iteration. It checks whether those values reach the actual code, command, or SQL query-text argument of `eval`/`exec`, shell-enabled subprocess calls, and `execute()`. Findings include the input source line and sink location. Lambda definitions are not treated as executed return values, although sinks inside lambda bodies are inspected. It deliberately does not flag tainted values used only as parameterized SQL values. The analyzer does not track flows across function boundaries, prove sanitizer correctness, or cover every framework and source/sink. Treat results as review candidates, not proof of exploitability.
 
+### Produce a shareable project review
+
+Run the combined project map, local security scan, and supported-repair preview in one command:
+
+~~~bash
+aegisforge mission audit ./my-project --format markdown --output ./aegisforge-review.md
+~~~
+
+The Markdown report includes the current findings, source locations, evidence, suggested remediation, Python structure summary, review steps, and any built-in repair diffs. It deliberately uses the project folder name instead of the machine's full absolute path. The default mission is preview-only: it does not apply proposed repairs. Review the report and diffs before separately authorizing any changes. A report with no findings is not a security certification.
+
 ### Public static preview
 
 A separate demonstration site lives in `hosted-preview/`. It contains fixed illustrative reports so visitors can explore the findings layout, severity filters, project summaries, and JSON export without uploading source code. The fixtures are not live scan results. The preview has no upload input, scanning endpoint, account flow, or remote execution; its Content Security Policy blocks network connections from the page.

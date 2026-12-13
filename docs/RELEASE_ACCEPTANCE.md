@@ -114,7 +114,7 @@ It does not restart a real service, control hardware, execute arbitrary commands
 
 The hosted preview under `hosted-preview/` is a separate, static, sample-data-only interface. Verify the HTML, CSS and JavaScript are self-contained; the page must have no upload controls, forms, scanner endpoint, remote fetch/websocket/EventSource/beacon behavior, or unsafe HTML rendering. Its Content Security Policy must retain `connect-src 'none'`. Sample exports must identify themselves as fixtures and set `live_scan: false`.
 
-Deploy it only as a static site with root directory `hosted-preview`, no build command, and publish directory `.`. Do not deploy the loopback workbench server as a public web service. Real project scanning remains local.
+Deploy it only as a static site from the repository root, with no build command and publish directory `hosted-preview`. Do not deploy the loopback workbench server as a public web service. Real project scanning remains local.
 
 ## Browser workbench
 

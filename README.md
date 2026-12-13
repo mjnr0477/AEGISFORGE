@@ -258,7 +258,7 @@ python -m pip install -e .
 aegisforge --help
 ~~~
 
-GitHub Actions runs the unit suite on Python 3.10, 3.11, 3.12, and 3.13; it also validates the browser JavaScript and checks that built wheels contain the UI assets.
+GitHub Actions runs the unit suite on Python 3.10, 3.11, 3.12, 3.13, and 3.14; it validates the browser JavaScript, builds the wheel with the pinned setuptools backend, and checks that built wheels contain the UI assets and simulator entry point.
 
 ## Roadmap
 

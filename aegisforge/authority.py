@@ -361,7 +361,12 @@ class _AuditTrail:
                     "sequence", "timestamp", "previous_hash", "event", "hash"
                 }:
                     raise ValueError("unexpected entry shape")
-                if item["sequence"] != expected_sequence or item["previous_hash"] != previous:
+                if (
+                    type(item["sequence"]) is not int
+                    or item["sequence"] != expected_sequence
+                    or type(item["previous_hash"]) is not str
+                    or item["previous_hash"] != previous
+                ):
                     raise ValueError("sequence or previous hash mismatch")
                 if not isinstance(item["event"], dict) or not isinstance(item["timestamp"], str):
                     raise ValueError("invalid event or timestamp")

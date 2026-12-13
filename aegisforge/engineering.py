@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -170,13 +171,56 @@ def _test_root_for(relative: str) -> str:
     return parent if parent != "." else "."
 
 
+def _unittest_discovers_nested_package(
+    root: Path,
+    parent_root: str,
+    child_root: str,
+) -> bool:
+    """Return whether unittest discovery from parent_root will recurse into child_root."""
+    parent_parts = () if parent_root == "." else Path(parent_root).parts
+    child_parts = Path(child_root).parts
+    if len(child_parts) <= len(parent_parts) or child_parts[:len(parent_parts)] != parent_parts:
+        return False
+
+    current = root if parent_root == "." else root.joinpath(*parent_parts)
+    for component in child_parts[len(parent_parts):]:
+        current = current / component
+        marker = current / "__init__.py"
+        try:
+            info = marker.lstat()
+        except OSError:
+            return False
+        # unittest only descends into package directories. Do not follow a
+        # symlinked __init__.py while deciding which suite owns a test file.
+        if not stat.S_ISREG(info.st_mode):
+            return False
+    return True
+
+
 def _build_test_commands(root: Path, test_files: list[str]) -> list[TestCommand]:
     grouped: dict[str, list[str]] = {}
     for path in test_files:
         grouped.setdefault(_test_root_for(path), []).append(path)
 
+    # unittest recursively discovers tests in package subdirectories. Fold
+    # those child paths into the first parent suite that will discover them,
+    # otherwise one approval ID can execute files also listed under another
+    # suite ID. Directories without __init__.py stay separate because unittest
+    # will not descend into them from the parent.
+    suites: dict[str, list[str]] = {}
+    for test_root in sorted(grouped, key=lambda value: (len(Path(value).parts), value)):
+        parent = next((
+            suite_root
+            for suite_root in suites
+            if _unittest_discovers_nested_package(root, suite_root, test_root)
+        ), None)
+        if parent is None:
+            suites[test_root] = list(grouped[test_root])
+        else:
+            suites[parent].extend(grouped[test_root])
+
     commands: list[TestCommand] = []
-    for test_root, files in sorted(grouped.items()):
+    for test_root, files in sorted(suites.items()):
         # Keep the discovered directory path in the ID. Lossy slugs can
         # collide (for example, "unit tests" and "unit-tests"), which would
         # make an approval identify more than one executable test suite.

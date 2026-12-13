@@ -543,7 +543,7 @@ class AuthorityKernelTests(unittest.TestCase):
                             sort_keys=True,
                             separators=(",", ":"),
                             ensure_ascii=False,
-                        ) + "\\n",
+                        ) + "\n",
                         encoding="utf-8",
                     )
                     with self.assertRaisesRegex(

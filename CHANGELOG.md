@@ -26,6 +26,7 @@
 - Persistent authority ledgers now reject hard-linked, foreign-owned, or group/world-accessible files on both read and append.
 - Baseline loading and creation now use bounded regular-file reads, duplicate-key rejection, and no-follow atomic writes through pinned directory descriptors.
 - Authority audit-ledger parsing now rejects duplicate JSON keys, including nested event fields, before validating the hash chain.
+- Authority audit-ledger parsing now rejects boolean and floating-point sequence values even when their entry hashes are otherwise valid, and requires string previous-hash values.
 - Authority policy loading now rejects duplicate JSON keys, non-regular files, oversized inputs, concurrent read changes, and grant lists above the configured limit.
 - Scanner traversal errors now make a scan explicitly incomplete instead of silently omitting unreadable directories.
 - Added controlled engineering trials that evaluate hash-checked replacement plans in disposable project snapshots without executing candidate code or modifying the source project.

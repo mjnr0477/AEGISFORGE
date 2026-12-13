@@ -85,7 +85,8 @@ def build_parser() -> argparse.ArgumentParser:
     audit.add_argument("target", help="Local project directory you own or are authorized to modify")
     audit.add_argument("--apply-supported-repairs", action="store_true", help="Explicitly approve built-in local file changes")
     audit.add_argument("--backup-dir", help="Optional directory for repair backups")
-    audit.add_argument("--format", choices=("text", "json"), default="text")
+    audit.add_argument("--format", choices=("text", "markdown", "json"), default="text")
+    audit.add_argument("--output", help="Write the report to this file instead of stdout")
 
     trial = mission_actions.add_parser(
         "trial",
@@ -431,6 +432,129 @@ def _run_tools(args: argparse.Namespace) -> int:
             print(f"{item['name']:28} {permission}\n  {item['description']}")
     return 0
 
+def _mission_markdown(result: Any) -> str:
+    """Render a shareable, evidence-led Markdown report for a completed mission."""
+    current = result.final_findings if result.final_scan is not None else result.initial_findings
+    project_name = Path(result.target).name or "project"
+    counts = {
+        level: sum(1 for finding in current if finding.severity == level)
+        for level in ("critical", "high", "medium", "low", "info")
+    }
+    scanned_files = result.initial_scan.scanned_files if result.initial_scan else 0
+    map_summary = result.project_map.summary if result.project_map is not None else None
+
+    lines = [
+        "# AegisForge project review",
+        "",
+        f"**Project:** {project_name}",
+        f"**Review status:** {result.status}",
+        f"**Files scanned:** {scanned_files}",
+        f"**Current findings:** {len(current)}",
+        "",
+        "> This report contains static-analysis signals for human validation. It is not a penetration test, a guarantee that the project is secure, or a security certification.",
+        "",
+        "## Findings summary",
+        "",
+        "| Severity | Count |",
+        "|---|---:|",
+    ]
+    for level, count in counts.items():
+        lines.append(f"| {level.title()} | {count} |")
+
+    if map_summary is not None:
+        lines.extend([
+            "",
+            "## Python structure",
+            "",
+            f"- Modules: {map_summary.get('modules', 0)}",
+            f"- Classes: {map_summary.get('classes', 0)}",
+            f"- Functions: {map_summary.get('functions', 0)}",
+            f"- Call sites: {map_summary.get('calls', 0)}",
+            f"- Internal import links: {map_summary.get('dependency_edges', 0)}",
+            f"- Cross-file call candidates: {map_summary.get('cross_file_calls', 0)}",
+            f"- Circular-import groups: {map_summary.get('circular_dependency_groups', 0)}",
+        ])
+
+    lines.extend(["", "## Review workflow", ""])
+    for step in result.steps:
+        detail = str(step.detail).replace(result.target, project_name)
+        lines.append(f"- **{step.status.upper()} — {step.name}:** {detail}")
+
+    if result.backups:
+        lines.extend([
+            "",
+            f"**Changes applied:** {len(result.backups)} file(s). Original-file backups were created.",
+        ])
+    else:
+        lines.extend(["", "**Changes applied:** None. This mission did not apply repairs."])
+
+    lines.extend(["", "## Findings to review", ""])
+    if not current:
+        lines.append("No findings matched the current rules. This does not establish that the project is secure.")
+    for finding in current:
+        evidence = str(finding.evidence)
+        fence = chr(96) * 3
+        while fence in evidence:
+            fence += chr(96)
+        lines.extend([
+            f"### [{finding.severity.upper()}] {finding.title}",
+            "",
+            f"- Rule: {finding.rule_id}",
+            f"- Location: {finding.path}:{finding.line}:{finding.column}",
+            "",
+            finding.message,
+            "",
+            "**Evidence:**",
+            fence + "text",
+            evidence,
+            fence,
+            "",
+            f"**Suggested remediation:** {finding.remediation}",
+            "",
+        ])
+
+    if result.proposed_repairs:
+        lines.extend(["## Built-in repair previews", ""])
+        for proposal in result.proposed_repairs:
+            diff = str(proposal.diff)
+            fence = chr(96) * 3
+            while fence in diff:
+                fence += chr(96)
+            lines.extend([
+                f"### {proposal.path}",
+                "",
+                f"Rules: {', '.join(proposal.rule_ids)}",
+                "",
+                fence + "diff",
+                diff.rstrip(),
+                fence,
+                "",
+            ])
+
+    if result.manual_review_findings:
+        lines.extend([
+            "## Manual review",
+            "",
+            f"{len(result.manual_review_findings)} current finding(s) are not covered by a built-in repair. Review them in context before changing the project.",
+            "",
+        ])
+
+    if result.errors:
+        lines.extend(["## Warnings and incomplete work", ""])
+        for error in result.errors:
+            lines.append(f"- {str(error).replace(result.target, project_name)}")
+
+    lines.extend([
+        "",
+        "## Scope and limitations",
+        "",
+        "AegisForge checks only the supported source and configuration patterns listed for this release. Static analysis can produce false positives and can miss unsafe behavior outside its supported rules, frameworks, and data-flow boundaries. Validate every finding against the actual application, its runtime configuration, and its threat model.",
+        "",
+        "The report is an aid to engineering review, not a substitute for human security assessment or functional testing.",
+    ])
+    return "\n".join(lines) + "\n"
+
+
 def _run_mission(args: argparse.Namespace) -> int:
     result = run_audit_mission(
         args.target,
@@ -438,41 +562,50 @@ def _run_mission(args: argparse.Namespace) -> int:
         backup_dir=args.backup_dir,
     )
     if args.format == "json":
-        sys.stdout.write(json.dumps(result.to_dict(), indent=2, ensure_ascii=False) + "\n")
+        report = json.dumps(result.to_dict(), indent=2, ensure_ascii=False) + "\n"
+    elif args.format == "markdown":
+        report = _mission_markdown(result)
     else:
-        print("AegisForge mission: local security audit")
-        print(f"Target: {result.target}")
-        print(f"Status: {result.status}")
+        lines = [
+            "AegisForge mission: local security audit",
+            f"Target: {result.target}",
+            f"Status: {result.status}",
+        ]
         if result.project_map is not None:
             mapped = result.project_map.summary
-            print(
+            lines.append(
                 "Project map: "
                 f"{mapped['modules']} modules, {mapped['classes']} classes, "
                 f"{mapped['functions']} functions, {mapped['calls']} call sites"
             )
         for step in result.steps:
             mutation = " [MUTATING]" if step.mutates else ""
-            print(f"  [{step.status.upper()}] {step.name}{mutation} — {step.detail}")
-        print(f"Initial findings: {len(result.initial_findings)}")
+            lines.append(f"  [{step.status.upper()}] {step.name}{mutation} — {step.detail}")
+        lines.append(f"Initial findings: {len(result.initial_findings)}")
         for finding in result.initial_findings:
-            print(f"  [{finding.severity.upper()}] {finding.rule_id} {finding.path}:{finding.line} — {finding.title}")
+            lines.append(f"  [{finding.severity.upper()}] {finding.rule_id} {finding.path}:{finding.line} — {finding.title}")
         if result.proposed_repairs:
-            print(f"\nSupported repair proposals: {len(result.proposed_repairs)}")
+            lines.append(f"\nSupported repair proposals: {len(result.proposed_repairs)}")
             for proposal in result.proposed_repairs:
-                print(f"\n{proposal.path} [{', '.join(proposal.rule_ids)}]")
-                sys.stdout.write(proposal.diff)
+                lines.append(f"\n{proposal.path} [{', '.join(proposal.rule_ids)}]")
+                lines.append(proposal.diff.rstrip())
         if result.backups:
-            print(f"\nBackups created: {len(result.backups)}")
+            lines.append(f"\nBackups created: {len(result.backups)}")
         if result.manual_review_findings:
-            print(f"\nManual review required: {len(result.manual_review_findings)} finding(s)")
+            lines.append(f"\nManual review required: {len(result.manual_review_findings)} finding(s)")
             for finding in result.manual_review_findings:
-                print(f"  [{finding.severity.upper()}] {finding.rule_id} {finding.path}:{finding.line} — {finding.title}")
+                lines.append(f"  [{finding.severity.upper()}] {finding.rule_id} {finding.path}:{finding.line} — {finding.title}")
         if result.final_scan is not None:
-            print(f"Final findings: {len(result.final_findings)}")
+            lines.append(f"Final findings: {len(result.final_findings)}")
         for error in result.errors:
-            print(f"ERROR: {error}")
+            lines.append(f"ERROR: {error}")
         if result.status == "approval_required":
-            print("\nNo files were changed. Review proposals, then rerun with --apply-supported-repairs to authorize them.")
+            lines.append("\nNo files were changed. Review proposals, then rerun with --apply-supported-repairs to authorize them.")
+        report = "\n".join(lines) + "\n"
+
+    status = _write_report(report, args.output)
+    if status:
+        return status
     return 2 if result.status in {"failed", "incomplete"} else 0
 
 def _run_mission_trial(args: argparse.Namespace) -> int:

@@ -27,6 +27,16 @@ class ArchivePathHardeningTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"case-insensitive archive path collision"):
             scan_archive_bytes(archive)
 
+    def test_rejects_unicode_normalization_aliases(self):
+        composed = "Caf\u00e9"
+        decomposed = "Cafe\u0301"
+        archive=make_zip([
+            (composed + "/one.py","print(1)\\n"),
+            (decomposed + "/two.py","print(2)\\n"),
+        ])
+        with self.assertRaisesRegex(ValueError,"case-insensitive archive path collision"):
+            scan_archive_bytes(archive)
+
     def test_rejects_file_used_as_parent_directory(self):
         archive=make_zip([
             ("project","not a directory"),

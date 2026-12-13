@@ -7,7 +7,6 @@ approval flag because project tests are executable code, not inert data.
 from __future__ import annotations
 
 import os
-import re
 import signal
 import subprocess
 import sys
@@ -178,8 +177,10 @@ def _build_test_commands(root: Path, test_files: list[str]) -> list[TestCommand]
 
     commands: list[TestCommand] = []
     for test_root, files in sorted(grouped.items()):
-        safe_id = re.sub(r"[^a-z0-9_-]+", "-", test_root.lower()).strip("-")
-        test_id = "python-unittest" if test_root == "." else f"python-unittest-{safe_id}"
+        # Keep the discovered directory path in the ID. Lossy slugs can
+        # collide (for example, "unit tests" and "unit-tests"), which would
+        # make an approval identify more than one executable test suite.
+        test_id = "python-unittest" if test_root == "." else f"python-unittest:{test_root}"
         commands.append(TestCommand(
             test_id=test_id,
             runner="python-unittest",

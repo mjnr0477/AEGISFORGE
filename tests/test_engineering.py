@@ -66,10 +66,10 @@ class ProjectDiscoveryTests(unittest.TestCase):
                 folder = root / folder_name
                 folder.mkdir()
                 (folder / "test_case.py").write_text(
-                    "import unittest\\n"
-                    "class SelectedSuite(unittest.TestCase):\\n"
-                    "    def test_selected_suite_runs(self):\\n"
-                    "        self.assertTrue(True)\\n",
+                    "import unittest\n"
+                    "class SelectedSuite(unittest.TestCase):\n"
+                    "    def test_selected_suite_runs(self):\n"
+                    "        self.assertTrue(True)\n",
                     encoding="utf-8",
                 )
 

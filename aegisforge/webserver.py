@@ -43,13 +43,28 @@ def _validate_archive_name(name: str, is_directory: bool) -> tuple[str, tuple[st
         raise ArchiveValidationError(f"unsafe archive path: {name!r}")
     raw = name[:-1] if is_directory and name.endswith("/") else name
     parts = raw.split("/")
+    try:
+        # Keep archive names portable to Windows path handling as well as
+        # POSIX filesystems. Windows measures path limits in UTF-16 code units.
+        path_units = len(raw.encode("utf-16-le")) // 2
+        component_units = [len(part.encode("utf-16-le")) // 2 for part in parts]
+    except UnicodeEncodeError as exc:
+        raise ArchiveValidationError("archive paths must contain valid Unicode: " + repr(name)) from exc
+    reserved_stems = {
+        "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+        *(f"COM{i}" for i in range(1, 10)),
+        *(f"LPT{i}" for i in range(1, 10)),
+        *(f"COM{i}" for i in ("¹", "²", "³")),
+        *(f"LPT{i}" for i in ("¹", "²", "³")),
+    }
     if (
         not raw
-        or len(raw) > 240
+        or path_units > 240
+        or any(units > 255 for units in component_units)
         or any(part in {"", ".", ".."} for part in parts)
         or any(any(char in part for char in '<>:"|?*') for part in parts)
         or any(part.endswith((" ", ".")) for part in parts)
-        or any(part.upper().split(".")[0] in {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))} for part in parts)
+        or any(part.split(".", 1)[0].rstrip(" .").upper() in reserved_stems for part in parts)
     ):
         raise ArchiveValidationError(f"unsafe archive path: {name!r}")
     return "/".join(parts), tuple(parts)
@@ -66,6 +81,10 @@ def _validate_zip_info(info: zipfile.ZipInfo) -> tuple[str, tuple[str, ...], boo
         raise ArchiveValidationError(f"special filesystem entry is not allowed: {name}")
     if info.flag_bits & 0x1:
         raise ArchiveValidationError(f"encrypted ZIP entries are not supported: {name}")
+    if info.compress_type not in {
+        zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED, zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA,
+    }:
+        raise ArchiveValidationError(f"unsupported ZIP compression method: {name}")
     return name, parts, is_directory
 
 def _json_result(result: Any, project_map: Any) -> dict[str, Any]:
@@ -109,7 +128,7 @@ def scan_archive_bytes(archive_bytes: bytes) -> dict[str, Any]:
             for info in infos:
                 name, parts, is_directory = _validate_zip_info(info)
                 canonical_parts = tuple(
-                    unicodedata.normalize("NFD", part).casefold() for part in parts
+                    unicodedata.normalize("NFD", part.casefold()) for part in parts
                 )
                 canonical = "/".join(canonical_parts)
                 if canonical in seen:
@@ -171,7 +190,10 @@ def scan_archive_bytes(archive_bytes: bytes) -> dict[str, Any]:
                 try:
                     with archive.open(info, "r") as source:
                         content = source.read(MAX_FILE_BYTES + 1)
-                except (OSError, RuntimeError, zipfile.BadZipFile, EOFError) as exc:
+                except Exception as exc:
+                    # Decompressors may raise implementation-specific errors
+                    # for malformed input. Treat every archive read failure as
+                    # invalid input rather than leaking a handler traceback.
                     raise ArchiveValidationError(f"could not read ZIP entry: {name}") from exc
                 if len(content) != info.file_size or len(content) > MAX_FILE_BYTES:
                     raise ArchiveValidationError(f"ZIP entry size mismatch: {name}")

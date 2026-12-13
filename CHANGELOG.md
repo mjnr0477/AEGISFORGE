@@ -21,6 +21,7 @@
 - Extended the Python project map with internal import/dependency edges, conservative cross-file call candidates, and strongly connected circular-import groups with source-line provenance.
 - Added browser and CLI rendering for dependency edges, cross-file calls, and direct/possible import-cycle groups; ambiguous package attributes and dynamic dispatch remain explicitly unresolved.
 - Added preview-first Python unittest discovery and explicitly approved test execution with bounded output, timeouts, and POSIX process-group cleanup; test execution remains unsandboxed and runs with the current user's permissions.
+- Bound each discovered test suite to its actual `unittest discover` traversal: nested importable-package tests belong to the parent suite, while nested non-package directories remain separate; exact path-based IDs prevent collisions and overlapping approvals.
 - Registered discovery and planning as read-only project-scoped tools and test execution as a mutating `project.test.execute` capability requiring an exact-scope grant and one-time approval.
 - Persistent authority ledgers now reject hard-linked, foreign-owned, or group/world-accessible files on both read and append.
 - Baseline loading and creation now use bounded regular-file reads, duplicate-key rejection, and no-follow atomic writes through pinned directory descriptors.

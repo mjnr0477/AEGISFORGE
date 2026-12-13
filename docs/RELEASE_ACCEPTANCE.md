@@ -140,6 +140,7 @@ ZIP validation rejects traversal, absolute paths, backslashes, control character
 A release candidate must satisfy all of the following on the exact final commit:
 
 - Python unit suite passes on Python 3.10, 3.11, 3.12, 3.13, and 3.14.
+- The bounded self-scan of the repository completes without traversal/analysis errors and produces a valid machine-readable findings report; findings remain informational and require human validation.
 - Browser JavaScript syntax validation passes.
 - Wheel packaging succeeds and includes all browser assets and the simulator console entry point.
 - The browser workbench version label matches the installed package version (`v0.5.0`).

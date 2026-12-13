@@ -144,10 +144,11 @@ def _reject_symlink_components(root: Path, candidate: Path) -> None:
 
 
 def _supports_safe_repair_dir_fd() -> bool:
-    required = (os.open, os.mkdir, os.stat, os.unlink, os.rename)
+    required_dir_fd = (os.open, os.mkdir, os.stat, os.unlink, os.rename, os.rmdir)
     return (
         fcntl is not None
-        and all(item in getattr(os, "supports_dir_fd", set()) for item in required)
+        and all(item in getattr(os, "supports_dir_fd", set()) for item in required_dir_fd)
+        and os.listdir in getattr(os, "supports_fd", set())
         and hasattr(os, "O_DIRECTORY")
         and hasattr(os, "O_NOFOLLOW")
     )

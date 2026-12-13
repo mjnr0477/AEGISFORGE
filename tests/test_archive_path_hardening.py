@@ -31,8 +31,8 @@ class ArchivePathHardeningTests(unittest.TestCase):
         composed = "Caf\u00e9"
         decomposed = "Cafe\u0301"
         archive=make_zip([
-            (composed + "/one.py","print(1)\\n"),
-            (decomposed + "/two.py","print(2)\\n"),
+            (composed + "/one.py","print(1)\n"),
+            (decomposed + "/two.py","print(2)\n"),
         ])
         with self.assertRaisesRegex(ValueError,"case-insensitive archive path collision"):
             scan_archive_bytes(archive)

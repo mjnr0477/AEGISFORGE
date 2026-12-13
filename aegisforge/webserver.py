@@ -6,6 +6,7 @@ import json
 import socket
 import stat
 import tempfile
+import unicodedata
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
@@ -100,7 +101,9 @@ def scan_archive_bytes(archive_bytes: bytes) -> dict[str, Any]:
             root = Path(temporary).resolve()
             for info in infos:
                 name, parts, is_directory = _validate_zip_info(info)
-                canonical_parts = tuple(part.casefold() for part in parts)
+                canonical_parts = tuple(
+                    unicodedata.normalize("NFD", part).casefold() for part in parts
+                )
                 canonical = "/".join(canonical_parts)
                 if canonical in seen:
                     raise ArchiveValidationError(f"duplicate archive path: {name}")

@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import stat
@@ -508,6 +509,45 @@ class AuthorityKernelTests(unittest.TestCase):
                     )
                     with self.assertRaisesRegex(
                         AuditLogIntegrityError, "duplicate JSON object key"
+                    ):
+                        self.make_kernel(audit_path=path)
+
+    def test_audit_log_rejects_non_integer_sequences_even_with_valid_hashes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "authority.jsonl"
+            kernel = self.make_kernel(audit_path=path)
+            kernel.authorize(
+                subject="operator",
+                capability="project.inspect",
+                resource="project:/repo-a",
+            )
+            original = json.loads(path.read_text(encoding="utf-8"))
+
+            for invalid_sequence in (True, 1.0):
+                with self.subTest(sequence=invalid_sequence):
+                    entry = dict(original)
+                    entry["sequence"] = invalid_sequence
+                    payload = {
+                        key: value for key, value in entry.items() if key != "hash"
+                    }
+                    encoded = json.dumps(
+                        payload,
+                        sort_keys=True,
+                        separators=(",", ":"),
+                        ensure_ascii=False,
+                    ).encode("utf-8")
+                    entry["hash"] = hashlib.sha256(encoded).hexdigest()
+                    path.write_text(
+                        json.dumps(
+                            entry,
+                            sort_keys=True,
+                            separators=(",", ":"),
+                            ensure_ascii=False,
+                        ) + "\\n",
+                        encoding="utf-8",
+                    )
+                    with self.assertRaisesRegex(
+                        AuditLogIntegrityError, "sequence or previous hash mismatch"
                     ):
                         self.make_kernel(audit_path=path)
 

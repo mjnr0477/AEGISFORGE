@@ -68,23 +68,23 @@ class ProjectDiscoveryTests(unittest.TestCase):
             package.mkdir(parents=True)
             loose.mkdir()
             (tests / "test_root.py").write_text(
-                "import unittest\\n"
-                "class RootTest(unittest.TestCase):\\n"
-                "    def test_root(self): self.assertTrue(True)\\n",
+                "import unittest\n"
+                "class RootTest(unittest.TestCase):\n"
+                "    def test_root(self): self.assertTrue(True)\n",
                 encoding="utf-8",
             )
             (package / "__init__.py").write_text("", encoding="utf-8")
             (package / "test_nested.py").write_text(
-                "import unittest\\n"
-                "class NestedTest(unittest.TestCase):\\n"
-                "    def test_nested(self): self.assertTrue(True)\\n",
+                "import unittest\n"
+                "class NestedTest(unittest.TestCase):\n"
+                "    def test_nested(self): self.assertTrue(True)\n",
                 encoding="utf-8",
             )
             # A non-package directory is not recursively discovered from tests.
             (loose / "test_loose.py").write_text(
-                "import unittest\\n"
-                "class LooseTest(unittest.TestCase):\\n"
-                "    def test_loose(self): self.assertTrue(True)\\n",
+                "import unittest\n"
+                "class LooseTest(unittest.TestCase):\n"
+                "    def test_loose(self): self.assertTrue(True)\n",
                 encoding="utf-8",
             )
 

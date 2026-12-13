@@ -3,6 +3,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 from . import __version__
 from .authority import AuthorityKernel, DEFAULT_CAPABILITIES

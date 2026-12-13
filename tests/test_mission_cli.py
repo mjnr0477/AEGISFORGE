@@ -60,6 +60,33 @@ class MissionCLITests(unittest.TestCase):
         self.assertEqual(status,0)
         self.assertIn("1 circular import group",output.getvalue())
 
+
+    def test_mission_markdown_report_is_shareable_and_keeps_repairs_as_previews(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "sample-project"
+            root.mkdir()
+            source = root / "settings.env"
+            source.write_text("DEBUG=true\n", encoding="utf-8")
+            report_path = Path(temp) / "aegisforge-review.md"
+
+            with contextlib.redirect_stdout(io.StringIO()):
+                status = main([
+                    "mission", "audit", str(root),
+                    "--format", "markdown",
+                    "--output", str(report_path),
+                ])
+
+            report = report_path.read_text(encoding="utf-8")
+            self.assertEqual(status, 0)
+            self.assertIn("# AegisForge project review", report)
+            self.assertIn("**Project:** sample-project", report)
+            self.assertIn("DEBUG=true", report)
+            self.assertIn("Built-in repair previews", report)
+            self.assertIn("Changes applied:** None", report)
+            self.assertIn("static-analysis signals", report)
+            self.assertNotIn(str(root), report)
+            self.assertEqual(source.read_text(encoding="utf-8"), "DEBUG=true\n")
+
     def test_mission_incomplete_scan_returns_operational_error(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp)

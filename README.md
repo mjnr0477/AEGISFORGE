@@ -103,7 +103,7 @@ Project discovery inventories bounded supported files, language and manifest mar
 aegisforge plan ./my-project
 aegisforge plan ./my-project --format json
 aegisforge test ./my-project
-aegisforge test ./my-project --test-id python-unittest-tests
+aegisforge test ./my-project --test-id 'python-unittest:tests'
 aegisforge test ./my-project --run
 ~~~
 

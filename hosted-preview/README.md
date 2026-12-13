@@ -10,9 +10,8 @@ Deploy this directory as a **static site**, with:
 
 - Repository: `mjnr0477/AEGISFORGE`
 - Branch: `release/aegisforge-0.5.0`
-- Root directory: `hosted-preview`
 - Build command: none
-- Publish directory: `.`
+- Publish directory: `hosted-preview`
 
 Do not deploy this folder as a web service or connect it to the local scanner. The site has a restrictive Content Security Policy with `connect-src 'none'`; its JavaScript uses only embedded sample data and DOM text APIs.
 

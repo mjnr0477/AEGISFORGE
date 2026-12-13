@@ -57,7 +57,36 @@ class ProjectDiscoveryTests(unittest.TestCase):
             profile = discover_project(root)
         self.assertEqual(len(profile.test_commands), 1)
         self.assertEqual(profile.test_commands[0].test_root, "tests/unit")
-        self.assertEqual(profile.test_commands[0].test_id, "python-unittest-tests-unit")
+        self.assertEqual(profile.test_commands[0].test_id, "python-unittest:tests/unit")
+
+    def test_suite_ids_use_exact_paths_when_folder_slugs_would_collide(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for folder_name in ("unit tests", "unit-tests"):
+                folder = root / folder_name
+                folder.mkdir()
+                (folder / "test_case.py").write_text(
+                    "import unittest\\n"
+                    "class SelectedSuite(unittest.TestCase):\\n"
+                    "    def test_selected_suite_runs(self):\\n"
+                    "        self.assertTrue(True)\\n",
+                    encoding="utf-8",
+                )
+
+            profile = discover_project(root)
+            ids_by_root = {
+                item.test_root: item.test_id for item in profile.test_commands
+            }
+            self.assertEqual(ids_by_root["unit tests"], "python-unittest:unit tests")
+            self.assertEqual(ids_by_root["unit-tests"], "python-unittest:unit-tests")
+            self.assertEqual(len(set(ids_by_root.values())), 2)
+
+            for command in profile.test_commands:
+                result = run_python_tests(
+                    root, approve_execution=True, test_id=command.test_id
+                )
+                self.assertEqual(result.status, "passed")
+                self.assertEqual(result.test_id, command.test_id)
 
     def test_discovery_does_not_execute_project_code(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -129,7 +158,7 @@ class GuardedTestExecutionTests(unittest.TestCase):
             result = run_python_tests(root, approve_execution=True)
             self.assertEqual(result.status, "passed")
             self.assertEqual(result.return_code, 0)
-            self.assertEqual(result.test_id, "python-unittest-tests")
+            self.assertEqual(result.test_id, "python-unittest:tests")
             self.assertTrue(marker.exists())
             self.assertIn("Ran 1 test", result.output)
 

@@ -59,6 +59,59 @@ class ProjectDiscoveryTests(unittest.TestCase):
         self.assertEqual(profile.test_commands[0].test_root, "tests/unit")
         self.assertEqual(profile.test_commands[0].test_id, "python-unittest:tests/unit")
 
+    def test_nested_package_tests_belong_to_one_parent_discovery_suite(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            tests = root / "tests"
+            package = tests / "unit"
+            loose = tests / "loose"
+            package.mkdir(parents=True)
+            loose.mkdir()
+            (tests / "test_root.py").write_text(
+                "import unittest\\n"
+                "class RootTest(unittest.TestCase):\\n"
+                "    def test_root(self): self.assertTrue(True)\\n",
+                encoding="utf-8",
+            )
+            (package / "__init__.py").write_text("", encoding="utf-8")
+            (package / "test_nested.py").write_text(
+                "import unittest\\n"
+                "class NestedTest(unittest.TestCase):\\n"
+                "    def test_nested(self): self.assertTrue(True)\\n",
+                encoding="utf-8",
+            )
+            # A non-package directory is not recursively discovered from tests.
+            (loose / "test_loose.py").write_text(
+                "import unittest\\n"
+                "class LooseTest(unittest.TestCase):\\n"
+                "    def test_loose(self): self.assertTrue(True)\\n",
+                encoding="utf-8",
+            )
+
+            profile = discover_project(root)
+            by_root = {item.test_root: item for item in profile.test_commands}
+
+            self.assertEqual(set(by_root), {"tests", "tests/loose"})
+            self.assertEqual(
+                by_root["tests"].test_files,
+                ("tests/test_root.py", "tests/unit/test_nested.py"),
+            )
+            self.assertEqual(
+                by_root["tests/loose"].test_files,
+                ("tests/loose/test_loose.py",),
+            )
+
+            parent_result = run_python_tests(
+                root, approve_execution=True, test_id=by_root["tests"].test_id
+            )
+            loose_result = run_python_tests(
+                root, approve_execution=True, test_id=by_root["tests/loose"].test_id
+            )
+            self.assertEqual(parent_result.status, "passed", parent_result.output)
+            self.assertIn("Ran 2 tests", parent_result.output)
+            self.assertEqual(loose_result.status, "passed", loose_result.output)
+            self.assertIn("Ran 1 test", loose_result.output)
+
     def test_suite_ids_use_exact_paths_when_folder_slugs_would_collide(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

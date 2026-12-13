@@ -91,16 +91,51 @@ def scan_archive_bytes(archive_bytes: bytes) -> dict[str, Any]:
         if len(infos) > MAX_ARCHIVE_ENTRIES:
             raise ArchiveValidationError(f"archive entry limit exceeded ({MAX_ARCHIVE_ENTRIES})")
         seen: set[str] = set()
+        case_spellings: dict[tuple[str, ...], tuple[str, ...]] = {}
+        file_paths: set[tuple[str, ...]] = set()
+        directory_paths: set[tuple[str, ...]] = set()
         extracted_files = 0
         total_uncompressed = 0
         with tempfile.TemporaryDirectory(prefix="aegisforge-upload-") as temporary:
             root = Path(temporary).resolve()
             for info in infos:
                 name, parts, is_directory = _validate_zip_info(info)
-                canonical = name.casefold()
+                canonical_parts = tuple(part.casefold() for part in parts)
+                canonical = "/".join(canonical_parts)
                 if canonical in seen:
                     raise ArchiveValidationError(f"duplicate archive path: {name}")
                 seen.add(canonical)
+                # Windows and other case-insensitive filesystems can merge
+                # differently-cased directory components even when full file
+                # paths differ. Reject every component alias before extraction.
+                for index in range(1, len(parts) + 1):
+                    key = canonical_parts[:index]
+                    spelling = parts[:index]
+                    previous_spelling = case_spellings.get(key)
+                    if previous_spelling is not None and previous_spelling != spelling:
+                        raise ArchiveValidationError(
+                            f"case-insensitive archive path collision: {name}"
+                        )
+                    case_spellings[key] = spelling
+                    if index < len(parts) and key in file_paths:
+                        raise ArchiveValidationError(
+                            f"archive file is used as a directory: {name}"
+                        )
+                if is_directory:
+                    if canonical_parts in file_paths:
+                        raise ArchiveValidationError(
+                            f"archive directory conflicts with a file: {name}"
+                        )
+                    directory_paths.add(canonical_parts)
+                else:
+                    if canonical_parts in directory_paths:
+                        raise ArchiveValidationError(
+                            f"archive file conflicts with a directory: {name}"
+                        )
+                    file_paths.add(canonical_parts)
+                # Every ancestor is a directory, whether explicitly listed or not.
+                for index in range(1, len(parts)):
+                    directory_paths.add(canonical_parts[:index])
                 if any(part.casefold() in EXCLUDED for part in parts):
                     continue
                 if is_directory or not should_scan(Path(name)):

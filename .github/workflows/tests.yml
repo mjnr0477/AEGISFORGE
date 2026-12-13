@@ -101,3 +101,38 @@ jobs:
               raise SystemExit(f"Wheel is missing browser assets: {missing}")
           print(f"Wheel contains all {len(expected)} browser workbench assets and the simulation demo command.")
           PY
+
+  self-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e .
+      - name: Run a bounded self-scan
+        run: aegisforge scan . --format json --fail-on none > /tmp/aegisforge-self-scan.json
+      - name: Require a complete machine-readable self-scan
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          report = json.loads(
+              Path("/tmp/aegisforge-self-scan.json").read_text(encoding="utf-8")
+          )
+          errors = report.get("errors")
+          if not isinstance(errors, list) or errors:
+              raise SystemExit(f"Self-scan was incomplete: {errors!r}")
+          scanned = report.get("scanned_files")
+          if type(scanned) is not int or scanned < 1:
+              raise SystemExit(f"Self-scan inspected no supported files: {scanned!r}")
+          findings = report.get("findings")
+          if not isinstance(findings, list):
+              raise SystemExit("Self-scan report is missing its findings array")
+          print(
+              f"Complete self-scan: {scanned} files, {len(findings)} findings; "
+              "findings are informational and require human review."
+          )
+          PY

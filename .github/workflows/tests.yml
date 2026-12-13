@@ -41,6 +41,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: node --check aegisforge/web/app.js
+      - run: node --check hosted-preview/preview.js
       - run: |
           python - <<'PY'
           from pathlib import Path
@@ -52,7 +53,13 @@ jobs:
               raise SystemExit(
                   f"Browser version label must contain {expected!r} exactly once"
               )
-          print(f"Browser version label matches package version {__version__}.")
+          preview = Path("hosted-preview/index.html").read_text(encoding="utf-8")
+          preview_expected = f'<span class="version">v{__version__}</span>'
+          if preview.count(preview_expected) != 1:
+              raise SystemExit(
+                  f"Hosted preview version label must contain {preview_expected!r} exactly once"
+              )
+          print(f"Local and hosted browser version labels match package version {__version__}.")
           PY
 
   package:

@@ -32,7 +32,14 @@ class ArchiveValidationError(ValueError):
     """An uploaded ZIP cannot be safely inspected under the local limits."""
 
 def _validate_archive_name(name: str, is_directory: bool) -> tuple[str, tuple[str, ...]]:
-    if not isinstance(name, str) or not name or "\x00" in name or "\\" in name or name.startswith("/"):
+    if (
+        not isinstance(name, str)
+        or not name
+        or any(ord(char) < 32 or ord(char) == 127 for char in name)
+        or "\x00" in name
+        or "\\" in name
+        or name.startswith("/")
+    ):
         raise ArchiveValidationError(f"unsafe archive path: {name!r}")
     raw = name[:-1] if is_directory and name.endswith("/") else name
     parts = raw.split("/")
@@ -40,7 +47,7 @@ def _validate_archive_name(name: str, is_directory: bool) -> tuple[str, tuple[st
         not raw
         or len(raw) > 240
         or any(part in {"", ".", ".."} for part in parts)
-        or any(":" in part for part in parts)
+        or any(any(char in part for char in '<>:"|?*') for part in parts)
         or any(part.endswith((" ", ".")) for part in parts)
         or any(part.upper().split(".")[0] in {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))} for part in parts)
     ):

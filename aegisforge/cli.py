@@ -145,7 +145,7 @@ def _run_doctor(args: argparse.Namespace) -> int:
     else:
         print(f"AegisForge doctor — version {report.version}")
         for check in report.checks:
-            status = "PASS" if check.ok else "FAIL"
+            status = "PASS" if check.ok else ("WARN" if not check.required else "FAIL")
             print(f"[{status}] {check.name}: {check.detail}")
         overall = "HEALTHY" if report.ok else "NEEDS ATTENTION"
         print(f"Overall: {overall}")

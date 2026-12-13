@@ -94,6 +94,7 @@ Automated integration tests must prove that execution does not occur without app
 ## Authority and adapter workflows
 
 The authority kernel uses exact subject/capability/resource grants and defaults to deny. Mutating capabilities require an active grant plus a short-lived, exact-scope, single-use approval token. The host application—not the kernel—must authenticate the subject and approver and obtain explicit human consent.
+The persisted audit reader requires sequence values to be JSON integers (not booleans or floats), verifies the previous-hash type and value, rejects duplicate keys, and checks each canonical entry hash before exposing the ledger.
 
 Inspect a persistent audit ledger:
 

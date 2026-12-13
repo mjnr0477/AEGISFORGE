@@ -15,6 +15,14 @@ aegisforge --help
 
 The doctor command is read-only with respect to the user's projects. It checks the runtime version, packaged browser assets, explicit local tool registry, default-deny authority behavior, and a scanner-to-project-map smoke test in a disposable temporary directory.
 
+## Platform capability reporting
+
+`aegisforge doctor` must report both `safe_scan_file_open` and `safe_mutation_primitives`. These are optional platform capability checks: the overall doctor result remains healthy when the read-only core passes but an optional capability is unavailable. The text output must label unavailable optional capabilities as `WARN`, not `PASS`. Repair/edit/recovery must fail closed when `safe_mutation_primitives` is unavailable; no fallback write path may be introduced to make the check appear green.
+
+## Android Termux validation
+
+The no-root manual procedure is documented in [TERMUX_TESTING.md](TERMUX_TESTING.md). Until it has been run on a real Android device, do not claim Termux compatibility. Record Android/Termux/Python versions, safe filesystem capability results, installation, doctor, scan, map, plan, and local browser workbench outcomes. This check is separate from Ubuntu CI.
+
 ## Core workflows
 
 Run a local inspection:
@@ -138,6 +146,7 @@ A release candidate must satisfy all of the following on the exact final commit:
 - The installed CLI reports its version.
 - `aegisforge doctor --format json` exits successfully.
 - `aegisforge-sim-demo` exits safely on non-interactive EOF without approving mutations.
+- On-device Android Termux smoke test is recorded before claiming Termux support.
 - The independent Guardian review has no unresolved critical/high findings.
 - The final pull request diff is reviewed before merge.
 

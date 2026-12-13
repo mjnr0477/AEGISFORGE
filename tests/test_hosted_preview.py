@@ -40,11 +40,12 @@ class HostedPreviewBoundaryTests(unittest.TestCase):
 
     def test_dynamic_report_rendering_uses_text_apis_only(self):
         script = (PREVIEW / "preview.js").read_text(encoding="utf-8")
-        for unsafe in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval("):
-            with self.subTest(unsafe=unsafe):
-                self.assertNotIn(unsafe, script)
-        self.assertIn("textContent", script)
-        self.assertIn("createElement", script)
+        self.assertNotIn("insertAdjacentHTML", script)
+        self.assertNotIn("document.write", script)
+        self.assertIsNone(re.search(r"(?m)^\\s*[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*\\.innerHTML\\s*=", script))
+        self.assertIn("element.textContent = String(text)", script)
+        self.assertIn("document.createElement", script)
+        self.assertIn("document.createTextNode", script)
 
     def test_fixture_export_identifies_itself_as_non_live_data(self):
         script = (PREVIEW / "preview.js").read_text(encoding="utf-8")

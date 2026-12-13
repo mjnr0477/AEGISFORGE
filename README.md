@@ -54,6 +54,12 @@ The project map indexes Python modules, imports, classes, functions, and syntact
 
 The scanner follows common Flask, ASGI and Django request expressions, `input()`, and `sys.argv` through simple local assignments and supported async iteration. It checks whether those values reach the actual code, command, or SQL query-text argument of `eval`/`exec`, shell-enabled subprocess calls, and `execute()`. Findings include the input source line and sink location. Lambda definitions are not treated as executed return values, although sinks inside lambda bodies are inspected. It deliberately does not flag tainted values used only as parameterized SQL values. The analyzer does not track flows across function boundaries, prove sanitizer correctness, or cover every framework and source/sink. Treat results as review candidates, not proof of exploitability.
 
+### Public static preview
+
+A separate demonstration site lives in `hosted-preview/`. It contains fixed illustrative reports so visitors can explore the findings layout, severity filters, project summaries, and JSON export without uploading source code. The fixtures are not live scan results. The preview has no upload input, scanning endpoint, account flow, or remote execution; its Content Security Policy blocks network connections from the page.
+
+Host this directory only as a static site (root directory `hosted-preview`, no build command, publish directory `.`). Do not deploy it as a web service or connect it to the local scanner. Real project scanning remains local to the user's device.
+
 ### Local browser workbench
 
 Run on the same phone or computer that contains the archive:

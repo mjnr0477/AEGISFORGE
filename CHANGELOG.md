@@ -1,4 +1,6 @@
 ## 0.5.0 — release-candidate hardening
+- `aegisforge doctor` now reports descriptor-relative scan-read and safe mutation/recovery support separately; unavailable optional capabilities appear as warnings while mutation paths continue to fail closed.
+- Added a no-root Android Termux smoke-test guide; compatibility remains unverified until exercised on a real device.
 
 - Reject archive path components that alias Windows device names, including superscript-digit COM/LPT variants and CONIN$/CONOUT$.
 - Enforce Windows UTF-16 path/component limits in addition to normalized case and Unicode collision checks.

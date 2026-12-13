@@ -79,7 +79,7 @@ This repository bootstrap is a focused source baseline. Additional modules from 
 - Added a responsive local browser workbench with ZIP upload, severity filters, evidence cards and JSON report export.
 - Added a loopback-only server restricted to 127.0.0.1 or ::1 with same-origin request validation and security headers.
 - Added ZIP validation for traversal, absolute paths, duplicate paths, symlinks, special files, encrypted entries, compression ratio and extraction limits.
-- Rejected case-insensitive aliases in nested path components and file/directory prefix conflicts, preventing cross-platform extraction ambiguity.
+- Rejected case-insensitive and Unicode-normalization aliases in nested path components, plus file/directory prefix conflicts, preventing cross-platform extraction ambiguity.
 - Added local finding baselines with integrity-checked fingerprints and new/known/resolved comparison.
 - Added preview-first repairs with backups, stale-file checks, post-scan verification and rollback.
 - Added end-to-end tests for CLI, archive handling, upload security and repairs.

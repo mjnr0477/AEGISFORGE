@@ -20,7 +20,7 @@ class ArchivePathHardeningTests(unittest.TestCase):
             scan_archive_bytes(archive)
 
     def test_rejects_windows_invalid_and_control_characters(self):
-        for name in ("project/bad?.py", "project/bad|.py", "project/bad\\x01.py"):
+        for name in ("project/bad?.py", "project/bad|.py", "project/bad\x01.py"):
             with self.subTest(name=name):
                 archive=make_zip([(name,"print(1)\n")])
                 with self.assertRaisesRegex(ValueError,"unsafe archive path"):

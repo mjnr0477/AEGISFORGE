@@ -39,7 +39,12 @@ aegisforge doctor
 aegisforge doctor --format json
 ~~~
 
-The doctor checks the Python runtime, packaged browser assets, explicit local tool registry, default-deny authority behavior, and the scanner-to-project-map pipeline using a disposable temporary project. It does not modify the project you are working on, execute scanned code, or contact a network service. A successful check exits with code 0; a failed check exits with code 2 and identifies the failing subsystem.
+The doctor checks the Python runtime, packaged browser assets, explicit local tool registry, default-deny authority behavior, and the scanner-to-project-map pipeline using a disposable temporary project. It also reports whether descriptor-relative no-follow reads and safe atomic repair/edit filesystem primitives are available. Unsupported optional platform capabilities are shown as warnings; mutation/recovery operations must fail closed when their required primitives are unavailable. Doctor does not modify the project you are working on, execute scanned code, or contact a network service. A successful required check set exits with code 0; a failed required check exits with code 2 and identifies the failing subsystem.
+
+
+### Android Termux
+
+A no-root Android setup and smoke-test procedure is documented in [docs/TERMUX_TESTING.md](docs/TERMUX_TESTING.md). Termux compatibility is not considered verified until the install, doctor, scanner, mapper and local browser workbench have been exercised on a real device.
 
 ### Understand a Python project
 

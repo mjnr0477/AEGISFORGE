@@ -119,6 +119,7 @@ aegisforge serve
 ~~~
 
 The server is loopback-only. Uploaded archives are bounded, validated, scanned locally, and removed from temporary storage after the response is produced. The browser interface is a local inspection surface, not a remote multi-user service.
+ZIP validation rejects traversal, absolute paths, backslashes, symlinks, special and encrypted entries, duplicate case-insensitive names, excessive sizes and compression ratios. It also rejects case aliases in every path component and file/directory prefix conflicts, preventing platform-dependent path merging on case-insensitive filesystems.
 
 ## Automated acceptance gates
 

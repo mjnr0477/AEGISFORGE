@@ -1,3 +1,11 @@
+## 0.5.0 — release-candidate hardening
+
+- Reject archive path components that alias Windows device names, including superscript-digit COM/LPT variants and CONIN$/CONOUT$.
+- Enforce Windows UTF-16 path/component limits in addition to normalized case and Unicode collision checks.
+- Reject unsupported ZIP compression methods and convert decompressor failures into safe archive-validation errors.
+- Add a separate static hosted showcase using fixed sample reports only. The hosted preview has no file upload, remote scan endpoint, or client network connections; actual scans remain local.
+- Add CI and regression checks for the hosted preview's JavaScript syntax, version label, sample-data disclosure, upload boundary, and network restrictions.
+
 # Changelog
 
 ## 0.5.0 — scoped authority kernel

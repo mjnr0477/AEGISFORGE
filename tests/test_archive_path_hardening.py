@@ -19,6 +19,30 @@ class ArchivePathHardeningTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"unsafe archive path"):
             scan_archive_bytes(archive)
 
+    def test_rejects_case_aliases_in_implicit_parent_directories(self):
+        archive=make_zip([
+            ("Project/one.py","print(1)\\n"),
+            ("project/two.py","print(2)\\n"),
+        ])
+        with self.assertRaisesRegex(ValueError,"case-insensitive archive path collision"):
+            scan_archive_bytes(archive)
+
+    def test_rejects_file_used_as_parent_directory(self):
+        archive=make_zip([
+            ("project","not a directory"),
+            ("project/app.py","eval(x)\\n"),
+        ])
+        with self.assertRaisesRegex(ValueError,"archive file is used as a directory"):
+            scan_archive_bytes(archive)
+
+    def test_rejects_file_conflicting_with_implicit_directory(self):
+        archive=make_zip([
+            ("project/app.py","eval(x)\\n"),
+            ("project","not a directory"),
+        ])
+        with self.assertRaisesRegex(ValueError,"archive file conflicts with a directory"):
+            scan_archive_bytes(archive)
+
     def test_skips_dependency_folders_case_insensitively(self):
         archive=make_zip([("Project/Node_Modules/injected.py","eval(user_input)\n")])
         result=scan_archive_bytes(archive)

@@ -16,23 +16,23 @@ class HostedPreviewBoundaryTests(unittest.TestCase):
 
     def test_preview_has_no_file_upload_or_form_controls(self):
         html = (PREVIEW / "index.html").read_text(encoding="utf-8").lower()
-        self.assertNotRegex(html, r"<input\\b")
-        self.assertNotRegex(html, r"<form\\b")
+        self.assertNotRegex(html, r"<input\b")
+        self.assertNotRegex(html, r"<form\b")
         self.assertNotIn('type="file"', html)
         self.assertNotIn('enctype="multipart/form-data"', html)
 
     def test_preview_disallows_network_connections(self):
         html = (PREVIEW / "index.html").read_text(encoding="utf-8").lower()
-        self.assertRegex(html, r"connect-src\\s+'none'")
+        self.assertRegex(html, r"connect-src\s+'none'")
         self.assertNotIn("http-equiv=\"refresh\"", html)
         script = (PREVIEW / "preview.js").read_text(encoding="utf-8")
         forbidden = (
-            r"\\bfetch\\s*\\(",
-            r"\\bXMLHttpRequest\\b",
-            r"\\bWebSocket\\b",
-            r"\\bEventSource\\b",
-            r"\\bsendBeacon\\s*\\(",
-            r"\\bimportScripts\\s*\\(",
+            r"\bfetch\s*\(",
+            r"\bXMLHttpRequest\b",
+            r"\bWebSocket\b",
+            r"\bEventSource\b",
+            r"\bsendBeacon\s*\(",
+            r"\bimportScripts\s*\(",
         )
         for pattern in forbidden:
             with self.subTest(pattern=pattern):

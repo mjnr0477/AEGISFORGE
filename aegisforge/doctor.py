@@ -15,7 +15,8 @@ from . import __version__
 from .authority import AuthorityKernel, DEFAULT_CAPABILITIES
 from .autonomy import create_local_registry
 from .project_map import build_project_map
-from .scanner import scan_directory
+from .scanner import _supports_safe_dir_fd_open, scan_directory
+from .repairs import _supports_safe_repair_dir_fd
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,6 +24,7 @@ class DoctorCheck:
     name: str
     ok: bool
     detail: str
+    required: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,7 +34,7 @@ class DoctorReport:
 
     @property
     def ok(self) -> bool:
-        return all(check.ok for check in self.checks)
+        return all(check.ok for check in self.checks if check.required)
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -52,6 +54,26 @@ def run_doctor() -> DoctorReport:
         "python_runtime",
         runtime_ok,
         f"Python {sys.version_info.major}.{sys.version_info.minor}; requires 3.10 or newer",
+    ))
+
+    safe_scan_open = _supports_safe_dir_fd_open()
+    checks.append(DoctorCheck(
+        "safe_scan_file_open",
+        safe_scan_open,
+        "Descriptor-relative no-follow file reads are available"
+        if safe_scan_open else
+        "Descriptor-relative no-follow file reads are unavailable; scanner uses its guarded compatibility path",
+        required=False,
+    ))
+
+    safe_mutations = _supports_safe_repair_dir_fd()
+    checks.append(DoctorCheck(
+        "safe_mutation_primitives",
+        safe_mutations,
+        "Descriptor-relative atomic repair/edit operations are available"
+        if safe_mutations else
+        "Safe repair/edit filesystem primitives are unavailable; mutation and recovery operations must remain disabled",
+        required=False,
     ))
 
     assets = Path(__file__).resolve().parent / "web"

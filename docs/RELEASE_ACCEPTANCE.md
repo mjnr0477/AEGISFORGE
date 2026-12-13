@@ -88,6 +88,7 @@ aegisforge test ./project --run
 ~~~
 
 Test execution is not sandboxed and runs with the current user's filesystem and network permissions. It is bounded by a 1–300 second timeout and a 64 KiB captured-output limit. The autonomous registry additionally requires the exact-scope `project.test.execute` grant and a single-use approval token issued after host-authenticated consent. The host must pass an explicit discovered test ID and timeout to both the approval-binding request and the authorized call.
+Test discovery produces non-overlapping approval suites. A parent `unittest discover` suite owns nested test files only when every descendant directory is an importable package with a regular `__init__.py`; non-package nested test directories remain independent suites. The reported `test_files` for each suite must match the files that its command can actually discover, so one approval ID cannot silently include tests assigned to another ID.
 Automated integration tests must prove that execution does not occur without approval, a token for one project cannot execute tests in another project, and a consumed token cannot execute a second test run.
 
 ## Authority and adapter workflows

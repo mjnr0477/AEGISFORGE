@@ -38,6 +38,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: node --check aegisforge/web/app.js
+      - run: |
+          python - <<'PY'
+          from pathlib import Path
+          from aegisforge import __version__
+
+          html = Path("aegisforge/web/index.html").read_text(encoding="utf-8")
+          expected = f'id="version">v{__version__}</span>'
+          if html.count(expected) != 1:
+              raise SystemExit(
+                  f"Browser version label must contain {expected!r} exactly once"
+              )
+          print(f"Browser version label matches package version {__version__}.")
+          PY
 
   package:
     runs-on: ubuntu-latest

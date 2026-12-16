@@ -75,6 +75,10 @@
           </button>
           <button class="button button-quiet" id="cancelButton" type="button" hidden>Cancel</button>
         </div>
+        <label class="dependency-opt-in" for="dependencyOnline">
+          <input id="dependencyOnline" type="checkbox">
+          <span><strong>Check dependencies against OSV.dev</strong><small>Optional online check. Sends package names, ecosystems and locked versions only — never source files.</small></span>
+        </label>
         <div class="status-line" id="statusLine" role="status" aria-live="polite">Waiting for a project archive.</div>
 
         <div class="scan-progress" id="progress" hidden>
@@ -201,6 +205,21 @@
         </div>
         <div class="project-map-stats" id="projectMapStats"></div>
         <div class="project-map-modules" id="projectMapModules"></div>
+      </section>
+
+      <section class="project-map-panel dependency-audit-panel" id="dependencyAudit" aria-labelledby="dependencyAuditTitle">
+        <div class="project-map-heading">
+          <div>
+            <div class="eyebrow">DEPENDENCY INVENTORY / SUPPLY-CHAIN RISK</div>
+            <h3 id="dependencyAuditTitle">Dependency risk review</h3>
+            <p id="dependencyMeta" class="scan-meta"></p>
+          </div>
+          <span class="step-state" id="dependencyMode">OFFLINE</span>
+        </div>
+        <div class="project-map-stats" id="dependencyStats"></div>
+        <div class="finding-list" id="dependencyFindings"></div>
+        <div class="project-map-modules" id="dependencyPackages"></div>
+        <p class="limit-copy">Only supported lockfiles and exact resolved versions are inventoried. Advisory matches require manual review and do not prove that vulnerable code is used or exploitable.</p>
       </section>
 
       <div class="summary-grid" id="summaryGrid" aria-label="Finding counts"></div>

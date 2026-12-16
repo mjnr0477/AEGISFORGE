@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -18,6 +19,9 @@ OSV_BATCH_URL = "https://api.osv.dev/v1/querybatch"
 OSV_VULN_URL = "https://api.osv.dev/v1/vulns/"
 MAX_LOCKFILES = 100
 MAX_LOCKFILE_BYTES = 5 * 1024 * 1024
+MAX_TOTAL_LOCKFILE_BYTES = 50 * 1024 * 1024
+MAX_WALK_ENTRIES = 100_000
+MAX_WALK_DIRECTORIES = 25_000
 MAX_DEPENDENCIES = 5000
 BATCH_SIZE = 1000
 MAX_ADVISORY_DETAILS = 150
@@ -38,14 +42,32 @@ def is_supported_lockfile(path: Path) -> bool:
 
 
 def _safe_text(path: Path) -> str:
-    if path.is_symlink():
-        raise ValueError("symbolic links are not followed")
-    info = path.stat()
-    if not path.is_file():
-        raise ValueError("not a regular file")
-    if info.st_size > MAX_LOCKFILE_BYTES:
+    before = path.lstat()
+    if not stat.S_ISREG(before.st_mode):
+        raise ValueError("refusing non-regular or symbolic-link lockfile")
+    if before.st_size > MAX_LOCKFILE_BYTES:
         raise ValueError(f"lockfile exceeds {MAX_LOCKFILE_BYTES} bytes")
-    return path.read_text(encoding="utf-8", errors="replace")
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags)
+    try:
+        opened = os.fstat(fd)
+        if not stat.S_ISREG(opened.st_mode) or (before.st_dev, before.st_ino) != (opened.st_dev, opened.st_ino):
+            raise ValueError("refusing a changed lockfile")
+        if opened.st_size > MAX_LOCKFILE_BYTES:
+            raise ValueError(f"lockfile exceeds {MAX_LOCKFILE_BYTES} bytes")
+        chunks, remaining = [], MAX_LOCKFILE_BYTES + 1
+        while remaining:
+            block = os.read(fd, min(65536, remaining))
+            if not block:
+                break
+            chunks.append(block)
+            remaining -= len(block)
+        raw = b"".join(chunks)
+        if len(raw) > MAX_LOCKFILE_BYTES:
+            raise ValueError(f"lockfile exceeds {MAX_LOCKFILE_BYTES} bytes")
+        return raw.decode("utf-8", errors="replace")
+    finally:
+        os.close(fd)
 
 
 def _dependency(ecosystem: str, name: str, version: str, source: str) -> dict[str, Any] | None:
@@ -247,27 +269,49 @@ def collect_dependencies(target: str | Path) -> dict[str, Any]:
 
     files: list[Path] = []
     errors: list[str] = []
+    entries_seen = 0
+    directories_seen = 0
+    stop_walk = False
     for current, dirs, names in os.walk(root, followlinks=False):
+        directories_seen += 1
+        if directories_seen > MAX_WALK_DIRECTORIES:
+            errors.append(f"directory traversal limit reached ({MAX_WALK_DIRECTORIES})")
+            break
         dirs[:] = sorted(name for name in dirs if name not in EXCLUDED_DIRS and not (Path(current) / name).is_symlink())
+        entries_seen += len(dirs) + len(names)
+        if entries_seen > MAX_WALK_ENTRIES:
+            errors.append(f"directory entry traversal limit reached ({MAX_WALK_ENTRIES})")
+            break
         for name in sorted(names):
             path = Path(current) / name
-            if is_supported_lockfile(path):
-                if path.is_symlink():
-                    errors.append(f"{path.relative_to(root).as_posix()}: symbolic link skipped")
-                    continue
-                files.append(path)
-                if len(files) >= MAX_LOCKFILES:
-                    errors.append(f"lockfile limit reached ({MAX_LOCKFILES})")
-                    break
-        if len(files) >= MAX_LOCKFILES:
+            if not is_supported_lockfile(path):
+                continue
+            if path.is_symlink():
+                errors.append(f"{path.relative_to(root).as_posix()}: symbolic link skipped")
+                continue
+            files.append(path)
+            if len(files) > MAX_LOCKFILES:
+                files.pop()
+                errors.append(f"lockfile limit reached ({MAX_LOCKFILES})")
+                stop_walk = True
+                break
+        if stop_walk:
             break
 
     dependencies: dict[tuple[str, str, str], dict[str, Any]] = {}
     read_count = 0
+    total_lockfile_bytes = 0
     for path in files:
         rel = path.relative_to(root).as_posix()
         try:
+            file_info = path.lstat()
+            if not stat.S_ISREG(file_info.st_mode):
+                raise ValueError("refusing non-regular or symbolic-link lockfile")
+            if total_lockfile_bytes + file_info.st_size > MAX_TOTAL_LOCKFILE_BYTES:
+                errors.append(f"aggregate lockfile byte limit reached ({MAX_TOTAL_LOCKFILE_BYTES})")
+                break
             parsed = _parse_lockfile(path, rel, _safe_text(path))
+            total_lockfile_bytes += file_info.st_size
             read_count += 1
             for item in parsed:
                 key_name = re.sub(r"[-_.]+", "-", item["name"]).lower() if item["ecosystem"] == "PyPI" else item["name"]

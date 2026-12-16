@@ -1,3 +1,9 @@
+import http.client
+import json
+import threading
+import unittest
+
+from aegisforge.webserver import create_server
 
 
 class AssessmentEndpointTests(unittest.TestCase):
@@ -66,3 +72,6 @@ class AssessmentEndpointTests(unittest.TestCase):
         self.assertEqual(status,400)
         self.assertIn("metadata only",payload["error"])
 
+
+if __name__ == "__main__":
+    unittest.main()

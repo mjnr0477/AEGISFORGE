@@ -157,6 +157,34 @@ class OsvClientTests(unittest.TestCase):
         self.assertEqual(sent["queries"][0]["version"], "2.31.0")
         self.assertNotIn("requirements.txt", captured[0].data.decode("utf-8"))
 
+
+    def test_query_osv_follows_per_dependency_pagination(self):
+        dependencies = [{
+            "ecosystem": "PyPI",
+            "name": "sample",
+            "version": "1.0.0",
+            "sources": ["requirements.txt"],
+        }]
+        requests = []
+
+        def fake_post(url, payload, timeout):
+            requests.append(payload)
+            if len(requests) == 1:
+                return {"results": [{
+                    "vulns": [{"id": "OSV-ONE", "modified": "2026-12-01"}],
+                    "next_page_token": "page-two",
+                }]}
+            return {"results": [{"vulns": [{"id": "OSV-TWO", "modified": "2026-12-02"}]}]}
+
+        with patch("aegisforge.dependencies._post_json", side_effect=fake_post):
+            with patch("aegisforge.dependencies._get_advisory", return_value={"summary": "advisory", "severity": [], "references": []}):
+                findings, errors = query_osv(dependencies)
+
+        self.assertEqual(errors, [])
+        self.assertEqual({item["id"] for item in findings}, {"OSV-ONE", "OSV-TWO"})
+        self.assertNotIn("page_token", requests[0]["queries"][0])
+        self.assertEqual(requests[1]["queries"][0]["page_token"], "page-two")
+
     def test_query_errors_are_reported_not_silently_clean(self):
         dependencies = [{
             "ecosystem": "npm",

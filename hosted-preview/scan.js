@@ -281,7 +281,6 @@ async function runScan() {
   try {
     worker = new Worker("./scan-worker.mjs", { type: "module" });
     state.controller = worker;
-    const archive = await state.file.arrayBuffer();
     const result = await new Promise((resolve, reject) => {
       let settled = false;
       state.cancelScan = () => {
@@ -303,7 +302,15 @@ async function runScan() {
         settled = true;
         reject(new Error(event.message || "Browser scan worker failed."));
       };
-      worker.postMessage({ type: "scan", archive }, [archive]);
+      (async () => {
+        const archive = await state.file.arrayBuffer();
+        if (!settled) worker.postMessage({ type: "scan", archive }, [archive]);
+      })().catch((error) => {
+        if (!settled) {
+          settled = true;
+          reject(error);
+        }
+      });
     });
     showResult(result);
     setStatus("Scan complete. Source stayed in this browser. Review each finding and validate it in context.", "success");

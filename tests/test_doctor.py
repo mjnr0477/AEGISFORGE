@@ -4,6 +4,7 @@ import json
 import unittest
 from unittest.mock import patch
 
+from aegisforge import __version__
 from aegisforge.cli import main
 from aegisforge.doctor import run_doctor
 
@@ -12,7 +13,7 @@ class DoctorTests(unittest.TestCase):
     def test_integrated_health_checks_pass(self):
         report = run_doctor()
         self.assertTrue(report.ok, report.to_dict())
-        self.assertEqual(report.version, "0.5.0")
+        self.assertEqual(report.version, __version__)
         self.assertEqual(
             {check.name for check in report.checks},
             {

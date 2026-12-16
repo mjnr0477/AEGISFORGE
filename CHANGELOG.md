@@ -6,6 +6,7 @@
 - Added bounded lockfile size/count and dependency-count limits, advisory response validation, and tests for parser behavior, privacy boundaries and failed network lookups.
 - Added dependency reporting to the ZIP browser workbench, with a clearly labeled online opt-in and advisory links.
 - Hardened lockfile collection against symlinks, oversized individual files and excessive directory traversal.
+- Added bounded per-dependency OSV pagination; reports explicitly warn when the page safety limit prevents a complete lookup.
 
 ## 0.5.0 — development branch
 

@@ -2,6 +2,7 @@ import http.client
 import json
 import threading
 import unittest
+from unittest.mock import patch
 
 from aegisforge.webserver import create_server, scan_archive_bytes
 
@@ -42,6 +43,37 @@ class AssessmentEndpointTests(unittest.TestCase):
         result=scan_archive_bytes(buffer.getvalue())
         codes={item["rule_id"] for item in result["findings"]}
         self.assertIn("SOL-003",codes)
+
+    def test_archive_includes_dependency_lockfiles_in_offline_inventory(self):
+        import io
+        import zipfile
+
+        buffer=io.BytesIO()
+        with zipfile.ZipFile(buffer,"w",zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("requirements.txt","requests==2.31.0\\nflask>=2.0\\n")
+        result=scan_archive_bytes(buffer.getvalue())
+        audit=result["dependency_audit"]
+        self.assertFalse(audit["online"])
+        self.assertEqual(audit["dependency_count"],1)
+        self.assertEqual(audit["dependencies"][0]["name"],"requests")
+        self.assertEqual(audit["findings"],[])
+
+    def test_archive_passes_explicit_online_dependency_choice(self):
+        import io
+        import zipfile
+
+        buffer=io.BytesIO()
+        with zipfile.ZipFile(buffer,"w",zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("requirements.txt","requests==2.31.0\\n")
+        mocked={
+            "online":True,"lockfiles_read":1,"lockfiles_found":1,"dependency_count":1,
+            "dependencies":[],"findings":[],"errors":[],"limitations":[],
+        }
+        with patch("aegisforge.webserver.audit_dependencies",return_value=mocked) as audit:
+            result=scan_archive_bytes(buffer.getvalue(),online_dependencies=True)
+        self.assertTrue(result["dependency_audit"]["online"])
+        audit.assert_called_once()
+        self.assertTrue(audit.call_args.kwargs["online"])
 
     def test_financial_audit_endpoint_is_read_only(self):
         csv_data=b"transaction_id,amount,currency,status,fee\nT-1,100,KES,settled,2\nT-1,50,KES,settled,1\n"

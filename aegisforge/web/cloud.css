@@ -1,0 +1,18 @@
+
+[hidden] { display: none !important; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.cloud-lock { margin-left: 10px; border: 1px solid var(--line); border-radius: 4px; padding: 6px 9px; }
+.cloud-access { margin: 22px 0 14px; padding: 22px; border: 1px solid var(--line); border-radius: 8px; background: #151c1f; }
+.cloud-access h2 { margin: 7px 0; font-size: clamp(22px,4vw,30px); letter-spacing: -.04em; }
+.cloud-access p { max-width: 620px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.access-row { display: flex; gap: 10px; max-width: 640px; margin-top: 16px; }
+.access-row input { min-width: 0; flex: 1; border: 1px solid #3a474a; border-radius: 5px; background: #0d1315; color: var(--text); padding: 12px 13px; font: inherit; }
+.access-row input:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.access-status { min-height: 18px; margin-bottom: 0; }
+.upload-warning { margin: 0 0 18px; padding: 13px 15px; border: 1px solid #5a4930; border-radius: 6px; background: #211c15; color: #d8c5a6; font-size: 12px; line-height: 1.55; }
+.upload-warning strong { color: #f0d4a4; }
+@media (max-width: 520px) {
+  .cloud-access { padding: 17px; }
+  .access-row { align-items: stretch; flex-direction: column; }
+  .access-row .button { width: 100%; }
+}

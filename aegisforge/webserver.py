@@ -6,6 +6,7 @@ import json
 import socket
 import stat
 import tempfile
+import unicodedata
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
@@ -31,17 +32,39 @@ class ArchiveValidationError(ValueError):
     """An uploaded ZIP cannot be safely inspected under the local limits."""
 
 def _validate_archive_name(name: str, is_directory: bool) -> tuple[str, tuple[str, ...]]:
-    if not isinstance(name, str) or not name or "\x00" in name or "\\" in name or name.startswith("/"):
+    if (
+        not isinstance(name, str)
+        or not name
+        or any(ord(char) < 32 or ord(char) == 127 for char in name)
+        or "\x00" in name
+        or "\\" in name
+        or name.startswith("/")
+    ):
         raise ArchiveValidationError(f"unsafe archive path: {name!r}")
     raw = name[:-1] if is_directory and name.endswith("/") else name
     parts = raw.split("/")
+    try:
+        # Keep archive names portable to Windows path handling as well as
+        # POSIX filesystems. Windows measures path limits in UTF-16 code units.
+        path_units = len(raw.encode("utf-16-le")) // 2
+        component_units = [len(part.encode("utf-16-le")) // 2 for part in parts]
+    except UnicodeEncodeError as exc:
+        raise ArchiveValidationError("archive paths must contain valid Unicode: " + repr(name)) from exc
+    reserved_stems = {
+        "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+        *(f"COM{i}" for i in range(1, 10)),
+        *(f"LPT{i}" for i in range(1, 10)),
+        *(f"COM{i}" for i in ("¹", "²", "³")),
+        *(f"LPT{i}" for i in ("¹", "²", "³")),
+    }
     if (
         not raw
-        or len(raw) > 240
+        or path_units > 240
+        or any(units > 255 for units in component_units)
         or any(part in {"", ".", ".."} for part in parts)
-        or any(":" in part for part in parts)
+        or any(any(char in part for char in '<>:"|?*') for part in parts)
         or any(part.endswith((" ", ".")) for part in parts)
-        or any(part.upper().split(".")[0] in {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))} for part in parts)
+        or any(part.split(".", 1)[0].rstrip(" .").upper() in reserved_stems for part in parts)
     ):
         raise ArchiveValidationError(f"unsafe archive path: {name!r}")
     return "/".join(parts), tuple(parts)
@@ -58,6 +81,10 @@ def _validate_zip_info(info: zipfile.ZipInfo) -> tuple[str, tuple[str, ...], boo
         raise ArchiveValidationError(f"special filesystem entry is not allowed: {name}")
     if info.flag_bits & 0x1:
         raise ArchiveValidationError(f"encrypted ZIP entries are not supported: {name}")
+    if info.compress_type not in {
+        zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED, zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA,
+    }:
+        raise ArchiveValidationError(f"unsupported ZIP compression method: {name}")
     return name, parts, is_directory
 
 def _json_result(result: Any, project_map: Any) -> dict[str, Any]:
@@ -91,16 +118,53 @@ def scan_archive_bytes(archive_bytes: bytes) -> dict[str, Any]:
         if len(infos) > MAX_ARCHIVE_ENTRIES:
             raise ArchiveValidationError(f"archive entry limit exceeded ({MAX_ARCHIVE_ENTRIES})")
         seen: set[str] = set()
+        case_spellings: dict[tuple[str, ...], tuple[str, ...]] = {}
+        file_paths: set[tuple[str, ...]] = set()
+        directory_paths: set[tuple[str, ...]] = set()
         extracted_files = 0
         total_uncompressed = 0
         with tempfile.TemporaryDirectory(prefix="aegisforge-upload-") as temporary:
             root = Path(temporary).resolve()
             for info in infos:
                 name, parts, is_directory = _validate_zip_info(info)
-                canonical = name.casefold()
+                canonical_parts = tuple(
+                    unicodedata.normalize("NFD", part.casefold()) for part in parts
+                )
+                canonical = "/".join(canonical_parts)
                 if canonical in seen:
                     raise ArchiveValidationError(f"duplicate archive path: {name}")
                 seen.add(canonical)
+                # Windows and other case-insensitive filesystems can merge
+                # differently-cased directory components even when full file
+                # paths differ. Reject every component alias before extraction.
+                for index in range(1, len(parts) + 1):
+                    key = canonical_parts[:index]
+                    spelling = parts[:index]
+                    previous_spelling = case_spellings.get(key)
+                    if previous_spelling is not None and previous_spelling != spelling:
+                        raise ArchiveValidationError(
+                            f"case-insensitive archive path collision: {name}"
+                        )
+                    case_spellings[key] = spelling
+                    if index < len(parts) and key in file_paths:
+                        raise ArchiveValidationError(
+                            f"archive file is used as a directory: {name}"
+                        )
+                if is_directory:
+                    if canonical_parts in file_paths:
+                        raise ArchiveValidationError(
+                            f"archive directory conflicts with a file: {name}"
+                        )
+                    directory_paths.add(canonical_parts)
+                else:
+                    if canonical_parts in directory_paths:
+                        raise ArchiveValidationError(
+                            f"archive file conflicts with a directory: {name}"
+                        )
+                    file_paths.add(canonical_parts)
+                # Every ancestor is a directory, whether explicitly listed or not.
+                for index in range(1, len(parts)):
+                    directory_paths.add(canonical_parts[:index])
                 if any(part.casefold() in EXCLUDED for part in parts):
                     continue
                 if is_directory or not should_scan(Path(name)):
@@ -126,7 +190,10 @@ def scan_archive_bytes(archive_bytes: bytes) -> dict[str, Any]:
                 try:
                     with archive.open(info, "r") as source:
                         content = source.read(MAX_FILE_BYTES + 1)
-                except (OSError, RuntimeError, zipfile.BadZipFile, EOFError) as exc:
+                except Exception as exc:
+                    # Decompressors may raise implementation-specific errors
+                    # for malformed input. Treat every archive read failure as
+                    # invalid input rather than leaking a handler traceback.
                     raise ArchiveValidationError(f"could not read ZIP entry: {name}") from exc
                 if len(content) != info.file_size or len(content) > MAX_FILE_BYTES:
                     raise ArchiveValidationError(f"ZIP entry size mismatch: {name}")

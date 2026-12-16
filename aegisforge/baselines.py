@@ -4,7 +4,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import tempfile
+import secrets
+import stat
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -13,6 +14,137 @@ from .models import Finding, ScanResult, SEVERITY_ORDER
 
 BASELINE_SCHEMA_VERSION = 1
 MAX_BASELINE_BYTES = 20 * 1024 * 1024
+
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON object key: {key}")
+        result[key] = value
+    return result
+
+
+def _open_destination_directory(path: Path) -> int:
+    """Open/create every destination directory component without following symlinks."""
+    required = (os.open, os.mkdir, os.rename, os.unlink)
+    if (
+        not hasattr(os, "O_DIRECTORY")
+        or not hasattr(os, "O_NOFOLLOW")
+        or any(operation not in os.supports_dir_fd for operation in required)
+    ):
+        raise RuntimeError(
+            "safe baseline writes require descriptor-relative, no-follow filesystem support"
+        )
+
+    absolute = Path(os.path.abspath(path))
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+    descriptor = os.open(absolute.anchor, flags)
+    try:
+        for component in absolute.parts[1:]:
+            try:
+                child = os.open(component, flags, dir_fd=descriptor)
+            except FileNotFoundError:
+                try:
+                    os.mkdir(component, 0o700, dir_fd=descriptor)
+                    os.fsync(descriptor)
+                except FileExistsError:
+                    pass
+                child = os.open(component, flags, dir_fd=descriptor)
+            if not stat.S_ISDIR(os.fstat(child).st_mode):
+                os.close(child)
+                raise ValueError(f"baseline destination component is not a directory: {component}")
+            os.close(descriptor)
+            descriptor = child
+        return descriptor
+    except Exception:
+        os.close(descriptor)
+        raise
+
+
+def _write_atomic_baseline(path: Path, data: bytes) -> None:
+    if not path.name or path.name in {".", ".."}:
+        raise ValueError("baseline destination must name a file")
+    parent_fd = _open_destination_directory(path.parent)
+    temporary_name = f".{path.name}.{secrets.token_hex(16)}.tmp"
+    descriptor: int | None = None
+    try:
+        flags = (
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL
+            | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+        )
+        descriptor = os.open(temporary_name, flags, 0o600, dir_fd=parent_fd)
+        view = memoryview(data)
+        while view:
+            written = os.write(descriptor, view)
+            if written <= 0:
+                raise OSError("short write while creating baseline")
+            view = view[written:]
+        os.fsync(descriptor)
+        os.close(descriptor)
+        descriptor = None
+        # On POSIX this atomically replaces an existing file entry, including a
+        # symlink, without following the destination or any parent path.
+        os.rename(
+            temporary_name,
+            path.name,
+            src_dir_fd=parent_fd,
+            dst_dir_fd=parent_fd,
+        )
+        temporary_name = ""
+        os.fsync(parent_fd)
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
+        if temporary_name:
+            try:
+                os.unlink(temporary_name, dir_fd=parent_fd)
+            except FileNotFoundError:
+                pass
+        os.close(parent_fd)
+
+
+def _read_bounded_regular_file(path: Path, max_bytes: int) -> bytes:
+    """Read a bounded regular file without following a final symlink or blocking on a FIFO."""
+    try:
+        before = path.lstat()
+    except OSError:
+        raise
+    if not stat.S_ISREG(before.st_mode):
+        raise ValueError("baseline input must be a regular file")
+
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    descriptor = os.open(path, flags)
+    try:
+        opened = os.fstat(descriptor)
+        if (
+            not stat.S_ISREG(opened.st_mode)
+            or (before.st_dev, before.st_ino) != (opened.st_dev, opened.st_ino)
+        ):
+            raise ValueError("baseline file changed while opening or is not a regular file")
+        if opened.st_size > max_bytes:
+            raise ValueError(f"baseline exceeds the {max_bytes}-byte read limit")
+
+        chunks: list[bytes] = []
+        remaining = max_bytes + 1
+        while remaining:
+            block = os.read(descriptor, min(65536, remaining))
+            if not block:
+                break
+            chunks.append(block)
+            remaining -= len(block)
+        raw = b"".join(chunks)
+        if len(raw) > max_bytes:
+            raise ValueError(f"baseline exceeds the {max_bytes}-byte read limit")
+
+        after = os.fstat(descriptor)
+        before_state = (opened.st_dev, opened.st_ino, opened.st_size, opened.st_mtime_ns, opened.st_ctime_ns)
+        after_state = (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)
+        if before_state != after_state or len(raw) != after.st_size:
+            raise ValueError("baseline file changed while being read")
+        return raw
+    finally:
+        os.close(descriptor)
+
 
 def finding_fingerprint(finding: Finding) -> str:
     """Create a deterministic identity for one exact finding location/evidence."""
@@ -45,19 +177,7 @@ def create_baseline(result: ScanResult, destination: str | Path) -> dict[str, An
     if len(serialized.encode("utf-8")) > MAX_BASELINE_BYTES:
         raise ValueError(f"baseline exceeds the {MAX_BASELINE_BYTES}-byte write limit")
     path = Path(destination).expanduser()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary_name: str | None = None
-    try:
-        with tempfile.NamedTemporaryFile("w", encoding="utf-8", newline="\n", dir=path.parent, delete=False) as handle:
-            temporary_name = handle.name
-            handle.write(serialized)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary_name, path)
-        temporary_name = None
-    finally:
-        if temporary_name and os.path.exists(temporary_name):
-            os.unlink(temporary_name)
+    _write_atomic_baseline(path, serialized.encode("utf-8"))
     return payload
 
 def _finding_from_entry(entry: dict[str, Any]) -> Finding:
@@ -98,9 +218,11 @@ def load_baseline(source: str | Path) -> dict[str, Any]:
     """Load and validate a baseline, including every finding fingerprint."""
     path = Path(source).expanduser()
     try:
-        if path.stat().st_size > MAX_BASELINE_BYTES:
-            raise ValueError(f"baseline exceeds the {MAX_BASELINE_BYTES}-byte read limit")
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        raw = _read_bounded_regular_file(path, MAX_BASELINE_BYTES)
+        payload = json.loads(
+            raw.decode("utf-8"),
+            object_pairs_hook=_unique_json_object,
+        )
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise ValueError(f"cannot read baseline: {exc}") from exc
     if not isinstance(payload, dict) or type(payload.get("schema_version")) is not int or payload.get("schema_version") != BASELINE_SCHEMA_VERSION:

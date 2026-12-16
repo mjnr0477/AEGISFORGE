@@ -1,15 +1,15 @@
 name: tests
 on:
   push:
-    branches: [main]
+    branches: [main, "feat/**", "integration/**", "builder/**", "feature/**", "work/**", "release/**"]
   pull_request:
-    branches: [main]
+    branches: [main, "feat/**", "integration/**"]
 
 permissions:
   contents: read
 
 concurrency:
-  group: aegisforge-tests-${{ github.ref }}
+  group: aegisforge-tests-${{ github.event.pull_request.head.ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -21,32 +21,65 @@ jobs:
       matrix:
         python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
       - run: python -m pip install --upgrade pip
       - run: python -m pip install -e .
       - run: python -m unittest discover -s tests -v
       - run: aegisforge --version
+      - run: aegisforge doctor --format json
+      - run: aegisforge-sim-demo </dev/null
 
   web-assets:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
       - run: node --check aegisforge/web/app.js
+      - run: node --check hosted-preview/preview.js
+      - run: node --check hosted-preview/scan.js
+      - run: node --check hosted-preview/scan-worker.mjs
+      - run: |
+          python - <<'PY'
+          from pathlib import Path
+          from aegisforge import __version__
+
+          html = Path("aegisforge/web/index.html").read_text(encoding="utf-8")
+          expected = f'id="version">v{__version__}</span>'
+          if html.count(expected) != 1:
+              raise SystemExit(
+                  f"Browser version label must contain {expected!r} exactly once"
+              )
+          preview = Path("hosted-preview/index.html").read_text(encoding="utf-8")
+          preview_expected = f'<span class="version">v{__version__}</span>'
+          if preview.count(preview_expected) != 1:
+              raise SystemExit(
+                  f"Hosted preview version label must contain {preview_expected!r} exactly once"
+              )
+          scanner = Path("hosted-preview/scan.html").read_text(encoding="utf-8")
+          scanner_script = Path("hosted-preview/scan.js").read_text(encoding="utf-8")
+          scanner_worker = Path("hosted-preview/scan-worker.mjs").read_text(encoding="utf-8")
+          if 'src="./scan.js"' not in scanner or "scan-worker.mjs" not in scanner_script or "pyodide" not in scanner_worker.lower():
+              raise SystemExit("Browser scanner page is missing its worker runtime")
+          print(f"Browser and sample preview version labels match package version {__version__}.")
+          PY
 
   package:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - run: python -m pip install --upgrade pip
-      - run: python -m pip wheel . --no-deps --wheel-dir dist
+      - run: python -m pip install setuptools==80.9.0
+      - run: python -m pip wheel . --no-deps --no-build-isolation --wheel-dir dist
       - run: |
           python - <<'PY'
           import glob
@@ -56,6 +89,15 @@ jobs:
               raise SystemExit(f"Expected exactly one wheel, got {wheels}")
           with zipfile.ZipFile(wheels[0]) as archive:
               names = set(archive.namelist())
+              entry_points = [
+                  name for name in names
+                  if name.endswith(".dist-info/entry_points.txt")
+              ]
+              if len(entry_points) != 1:
+                  raise SystemExit(f"Expected one wheel entry-points file, got {entry_points}")
+              script_metadata = archive.read(entry_points[0]).decode("utf-8")
+          if "aegisforge-sim-demo = aegisforge.simulation_demo:main" not in script_metadata:
+              raise SystemExit("Wheel is missing the aegisforge-sim-demo console entry point")
           expected = {
               "aegisforge/web/index.html",
               "aegisforge/web/app.css",
@@ -64,5 +106,40 @@ jobs:
           missing = sorted(expected - names)
           if missing:
               raise SystemExit(f"Wheel is missing browser assets: {missing}")
-          print(f"Wheel contains all {len(expected)} browser workbench assets.")
+          print(f"Wheel contains all {len(expected)} browser workbench assets and the simulation demo command.")
+          PY
+
+  self-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e .
+      - name: Run a bounded self-scan
+        run: aegisforge scan . --format json --fail-on none > /tmp/aegisforge-self-scan.json
+      - name: Require a complete machine-readable self-scan
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          report = json.loads(
+              Path("/tmp/aegisforge-self-scan.json").read_text(encoding="utf-8")
+          )
+          errors = report.get("errors")
+          if not isinstance(errors, list) or errors:
+              raise SystemExit(f"Self-scan was incomplete: {errors!r}")
+          scanned = report.get("scanned_files")
+          if type(scanned) is not int or scanned < 1:
+              raise SystemExit(f"Self-scan inspected no supported files: {scanned!r}")
+          findings = report.get("findings")
+          if not isinstance(findings, list):
+              raise SystemExit("Self-scan report is missing its findings array")
+          print(
+              f"Complete self-scan: {scanned} files, {len(findings)} findings; "
+              "findings are informational and require human review."
+          )
           PY

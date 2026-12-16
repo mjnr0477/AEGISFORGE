@@ -98,7 +98,10 @@ function renderProjectMap(projectMap) {
     ["Classes", "classes"],
     ["Functions", "functions"],
     ["Call sites", "calls"],
-    ["Imports", "imports"]
+    ["Imports", "imports"],
+    ["Internal links", "dependency_edges"],
+    ["Cross-file calls", "cross_file_calls"],
+    ["Cycle groups", "circular_dependency_groups"]
   ]) {
     const tile = element("div", "project-map-stat");
     tile.append(element("span", "project-map-count", summary[key] || 0));
@@ -129,6 +132,78 @@ function renderProjectMap(projectMap) {
     modules.append(element("div", "project-map-more",
       "And " + (indexed.length - visible.length) + " more module(s). Export JSON for the full index."));
   }
+
+  const dependencies = projectMap.dependencies || [];
+  modules.append(element("div", "project-map-list-heading", "INTERNAL DEPENDENCIES"));
+  if (!dependencies.length) {
+    modules.append(element("div", "empty-state", "No imports resolved to another indexed Python module."));
+  } else {
+    for (const dependency of dependencies.slice(0, 24)) {
+      const row = element("div", "project-dependency");
+      const relation = dependency.resolution === "possible_submodule" ? "possible submodule" : "direct import";
+      row.append(element("strong", "project-dependency-path",
+        dependency.source_module + " → " + dependency.target_module));
+      row.append(element("span", "project-dependency-meta",
+        "line " + dependency.line + " · " + relation));
+      modules.append(row);
+    }
+    if (dependencies.length > 24) {
+      modules.append(element("div", "project-map-more",
+        "And " + (dependencies.length - 24) + " more dependency edge(s). Export JSON for the full graph."));
+    }
+  }
+
+  const crossCalls = projectMap.cross_file_calls || [];
+  modules.append(element("div", "project-map-list-heading", "CROSS-FILE CALLS"));
+  if (!crossCalls.length) {
+    modules.append(element("div", "empty-state", "No calls could be resolved confidently across indexed modules."));
+  } else {
+    for (const call of crossCalls.slice(0, 24)) {
+      const row = element("div", "project-dependency");
+      row.append(element("strong", "project-dependency-path",
+        call.source_module + "." + call.caller + " → " + call.target_module + "." + call.target_symbol));
+      const resolution = call.resolution === "direct" ? "direct import" :
+        call.resolution === "possible_submodule" ? "possible submodule" : "ambiguous import";
+      row.append(element("span", "project-dependency-meta",
+        "line " + call.line + " · " + resolution));
+      modules.append(row);
+    }
+    if (crossCalls.length > 24) {
+      modules.append(element("div", "project-map-more",
+        "And " + (crossCalls.length - 24) + " more cross-file call(s). Export JSON for the full graph."));
+    }
+  }
+
+  const cycles = projectMap.circular_dependencies || [];
+  modules.append(element("div", "project-map-list-heading", "CIRCULAR IMPORT GROUPS"));
+  if (!cycles.length) {
+    modules.append(element("div", "empty-state", "No circular import groups were found."));
+  } else {
+    for (const cycle of cycles.slice(0, 16)) {
+      const row = element("div", "project-dependency");
+      row.append(element("strong", "project-dependency-path", cycle.modules.join(" ↔ ")));
+      const details = cycle.resolution === "direct" ? "definite cycle" : "possible cycle";
+      row.append(element("span", "project-dependency-meta",
+        details + " · " + cycle.edge_count + " edge(s)" +
+        (cycle.possible_edges ? " · " + cycle.possible_edges + " uncertain" : "")));
+      for (const edge of (cycle.edges || []).slice(0, 8)) {
+        const imported = edge.imported_name ? " " + edge.imported_name : "";
+        row.append(element("span", "project-dependency-meta",
+          edge.source_module + " → " + edge.target_module +
+          " · line " + edge.line + " · " + edge.import_kind + imported));
+      }
+      if ((cycle.edges || []).length > 8) {
+        row.append(element("span", "project-dependency-meta",
+          "And " + ((cycle.edges || []).length - 8) + " more import edge(s)."));
+      }
+      modules.append(row);
+    }
+    if (cycles.length > 16) {
+      modules.append(element("div", "project-map-more",
+        "And " + (cycles.length - 16) + " more circular group(s). Export JSON for the full index."));
+    }
+  }
+
   if ((projectMap.warnings || []).length) {
     modules.append(element("div", "project-map-warning",
       (projectMap.warnings || []).length + " module warning(s). Check the scan warnings below."));

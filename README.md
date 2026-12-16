@@ -18,6 +18,20 @@ Rules are conservative signals, not proof of exploitability. They can produce fa
 
 ## Install and use
 
+### Android / Termux quick start
+
+AegisForge has no external Python runtime dependencies. On Termux, install Python and Git, then install the package directly from the public repository:
+
+~~~bash
+pkg update
+pkg install python git
+python -m pip install "git+https://github.com/mjnr0477/AEGISFORGE.git"
+aegisforge --version
+aegisforge serve
+~~~
+
+Keep the Termux session running and open `http://127.0.0.1:8765` in the browser on the same phone. The local workbench binds only to loopback; it is not exposed to the public internet. Stop it with Ctrl+C in Termux.
+
 Python 3.10 or newer is required. Runtime scanning and the local workbench use the Python standard library.
 
 ~~~bash

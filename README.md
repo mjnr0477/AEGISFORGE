@@ -1,10 +1,10 @@
 # AegisForge
 
-**Offline, local-first software security workbench and deterministic engineering runner.** AegisForge reads source code and configuration, reports evidence-backed findings, builds a structural index of Python projects, checks selected local source-to-sink flows, tracks baselines, prepares repairs, and sequences approved tools. It requires no external AI API, telemetry service, or cloud model.
+**Scope-bound system discovery and security assessment workbench.** AegisForge is being expanded beyond source scanning to build target-specific investigation plans for financial systems, payment flows, crypto exchanges, smart contracts, brokers, servers, network appliances, IoT devices and robots. It analyzes locally supplied evidence, produces findings and test hypotheses, and keeps every assessment inside a declared authorization boundary. It remains local-first and does not require an external AI API, telemetry service or cloud model.
 
-## Current repository build: 0.4.2
+## Development build: 0.5.0
 
-The repository includes static analyzers, a bounded scanner, a read-only Python project map, conservative Python data-flow checks, text/Markdown/JSON/SARIF reports, local finding baselines, preview-first repairs, a loopback-only browser workbench, and a permission-gated local mission runner.
+The repository includes the existing source/configuration scanner, Python project mapper and deterministic repair runner, plus a scope manifest and target-specific assessment planner, an offline financial-ledger CSV auditor, and an offline Solidity source-pattern auditor. The new planning and audit commands do not interact with live banks, brokerages, wallets, devices or networks.
 
 ### Included checks
 
@@ -28,6 +28,43 @@ aegisforge scan ./path-to-your-project
 aegisforge scan ./path-to-your-project --format json --output report.json
 aegisforge scan ./path-to-your-project --format sarif --output report.sarif
 ~~~
+
+### Multi-system assessment planning
+
+Create a scope manifest:
+
+~~~bash
+aegisforge scope init assessment.json
+~~~
+
+Edit the manifest. Set `authorization.approved` to `true` only after the asset owner has granted written permission. List each asset, its type and the interfaces/evidence you are authorized to review. Supported profiles include web apps, APIs, banking systems, payment flows, crypto exchanges, smart contracts, brokers, servers, network appliances, IoT devices and robots.
+
+Generate a tailored plan:
+
+~~~bash
+aegisforge scope plan assessment.json
+aegisforge scope plan assessment.json --format json --output assessment-plan.json
+~~~
+
+The planner generates target-specific security questions and evidence requirements. It is planning, not autonomous live testing: every proposed test is marked for human approval, and the command makes no network requests or changes to a target.
+
+### Financial-flow audit
+
+~~~bash
+aegisforge finance-audit transactions.csv
+aegisforge finance-audit transactions.csv --format json --output finance-report.json
+~~~
+
+This command reviews a local CSV export for candidate issues such as duplicate transaction IDs, repeated references with matching amounts/currencies, missing identity/amount/currency/status evidence, malformed amounts, negative or excessive fees, inconsistent event times, mixed currencies inside a journal group and unbalanced debit/credit totals. It is a read-only heuristic check. It does not connect to a bank, exchange or broker, and it does not change accounts, balances, orders or transactions.
+
+### Smart-contract source review
+
+~~~bash
+aegisforge contract-audit ./contracts
+aegisforge contract-audit ./contracts --format json --output contract-report.json
+~~~
+
+The Solidity source review flags selected patterns for manual investigation, including `tx.origin`, `delegatecall`, destruction primitives, value-bearing low-level calls, unchecked arithmetic and potentially unguarded initializers. It does not execute EVM bytecode, access an RPC endpoint, use a wallet or submit transactions. Findings are review leads, not proof of a vulnerability.
 
 ### Understand a Python project
 
@@ -95,7 +132,7 @@ GitHub Actions runs the unit suite on Python 3.10, 3.11, 3.12, and 3.13; it also
 
 ## Roadmap
 
-Next: extend data-flow analysis across more language constructs and frameworks, then strengthen isolated engineering missions. AegisForge is not a general autonomous intelligence or a universal system controller.
+Next: add passive asset inventory, evidence ingestion for more financial and device formats, and isolated, explicitly authorized adapters with read-only defaults and approval-gated actions. AegisForge is not yet a general autonomous intelligence or a universal system controller. It cannot infer access to an arbitrary target from a name alone; each environment needs a safe, technically supported interface.
 
 ## License
 

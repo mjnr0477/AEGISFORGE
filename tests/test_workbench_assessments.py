@@ -3,7 +3,7 @@ import json
 import threading
 import unittest
 
-from aegisforge.webserver import create_server
+from aegisforge.webserver import create_server, scan_archive_bytes
 
 
 class AssessmentEndpointTests(unittest.TestCase):
@@ -31,6 +31,17 @@ class AssessmentEndpointTests(unittest.TestCase):
         payload=json.loads(response.read())
         connection.close()
         return status,payload
+
+    def test_project_archive_includes_offline_solidity_review(self):
+        import io
+        import zipfile
+
+        buffer=io.BytesIO()
+        with zipfile.ZipFile(buffer,"w",zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("contracts/Vault.sol","contract Vault { function destroy() external { selfdestruct(payable(msg.sender)); } }")
+        result=scan_archive_bytes(buffer.getvalue())
+        codes={item["rule_id"] for item in result["findings"]}
+        self.assertIn("SOL-003",codes)
 
     def test_financial_audit_endpoint_is_read_only(self):
         csv_data=b"transaction_id,amount,currency,status,fee\nT-1,100,KES,settled,2\nT-1,50,KES,settled,1\n"

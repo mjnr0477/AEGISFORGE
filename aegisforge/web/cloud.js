@@ -42,7 +42,7 @@ function chooseFile(file) {
     return;
   }
   if (file.size > MAX_ARCHIVE_BYTES) {
-    setStatus("The archive exceeds the 25 MB limit.", "error");
+    setStatus("The archive exceeds the 8 MB hosted limit.", "error");
     return;
   }
   state.file = file;
@@ -295,6 +295,14 @@ async function runScan() {
       credentials: "same-origin",
     });
     const payload = await response.json();
+    if (response.status === 401) {
+      state.apiKey = "";
+      sessionStorage.removeItem("aegisforgeAccessKey");
+      workbench.hidden = true;
+      accessPanel.hidden = false;
+      lockButton.hidden = true;
+      authStatus.textContent = "Access key expired or changed. Enter the current key.";
+    }
     if (!response.ok) throw new Error(payload.error || "Scan request failed (" + response.status + ").");
     showResult(payload);
     setStatus("Scan complete. The temporary server copy has been removed. Review each finding and validate it in context.", "success");

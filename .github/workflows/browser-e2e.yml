@@ -1,0 +1,42 @@
+name: browser scanner end-to-end
+
+on:
+  push:
+    branches: ["release/**"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aegisforge-browser-e2e-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --prefix /tmp/aegisforge-playwright --no-save playwright@1.56.1
+          node /tmp/aegisforge-playwright/node_modules/playwright/cli.js install --with-deps chromium
+      - name: Build the harmless scanner fixture
+        run: python tests/browser/make_smoke_archive.py /tmp/aegisforge-browser-smoke.zip
+      - name: Exercise the real browser scanner
+        run: |
+          python -m http.server 8765 --bind 127.0.0.1 --directory hosted-preview > /tmp/aegisforge-http.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8765/scan.html > /dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          PLAYWRIGHT_MODULE=/tmp/aegisforge-playwright/node_modules/playwright node tests/browser/scanner.e2e.cjs /tmp/aegisforge-browser-smoke.zip

@@ -34,8 +34,14 @@
         <span><b>03</b> SOURCE NEVER EXECUTED</span>
       </div>
     </section>
+      <nav class="tool-tabs" aria-label="Assessment tools">
+        <button class="tool-tab active" type="button" data-tool="source" aria-pressed="true">Software scan</button>
+        <button class="tool-tab" type="button" data-tool="finance" aria-pressed="false">Financial audit</button>
+        <button class="tool-tab" type="button" data-tool="scope" aria-pressed="false">Assessment planner</button>
+      </nav>
 
-    <section class="workbench" aria-label="Local project scan">
+
+    <section class="workbench tool-panel" id="tool-source" aria-label="Local project scan">
       <div class="workbench-main">
         <div class="section-head">
           <div>
@@ -91,6 +97,87 @@
           <p>Static checks can miss issues or produce false positives. A clean scan is not a security certification.</p>
         </div>
       </aside>
+    </section>
+
+    <section class="tool-panel finance-panel" id="tool-finance" hidden aria-label="Offline financial export audit">
+      <div class="tool-panel-heading">
+        <div>
+          <div class="eyebrow">READ-ONLY / FINANCIAL EVIDENCE</div>
+          <h2>Inspect a transaction or ledger export</h2>
+          <p>Choose a CSV you are authorized to review. It is processed locally and discarded when the report is returned.</p>
+        </div>
+        <span class="step-state">CSV · 20 MB MAX</span>
+      </div>
+      <div class="tool-input-row">
+        <label class="file-picker" for="financeFile">Choose CSV export</label>
+        <input id="financeFile" type="file" accept=".csv,text/csv" hidden>
+        <span class="selected-file" id="financeFileName">No file selected</span>
+        <button class="button button-primary" id="financeAuditButton" type="button" disabled>Audit export</button>
+      </div>
+      <p class="tool-status" id="financeStatus" role="status" aria-live="polite">No file has been selected.</p>
+      <div id="financeResults" hidden>
+        <div class="tool-result-heading">
+          <div>
+            <div class="eyebrow">AUDIT OUTPUT</div>
+            <h3>Candidate anomalies</h3>
+            <p class="scan-meta" id="financeMeta"></p>
+          </div>
+          <button class="button button-outline" id="financeExportButton" type="button">Export JSON ↓</button>
+        </div>
+        <div class="summary-grid" id="financeSummary"></div>
+        <div class="finding-list" id="financeFindings"></div>
+        <p class="limit-copy">Findings are anomaly candidates, not proof of fraud or loss. A clean report is not assurance that a financial system is correct.</p>
+      </div>
+    </section>
+
+    <section class="tool-panel scope-panel-ui" id="tool-scope" hidden aria-label="Authorized assessment planner">
+      <div class="tool-panel-heading">
+        <div>
+          <div class="eyebrow">SCOPE FIRST / HUMAN-APPROVED</div>
+          <h2>Plan an assessment for a system</h2>
+          <p>Describe the asset and its permitted interfaces. AEGISFORGE suggests target-specific security questions; this planner does not contact or control the target.</p>
+        </div>
+        <span class="step-state">JSON MANIFEST</span>
+      </div>
+      <label class="field-label" for="scopeManifest">Assessment scope manifest</label>
+      <textarea id="scopeManifest" class="scope-editor" spellcheck="false" rows="15">{
+  "schema_version": 1,
+  "scope_name": "My authorized assessment",
+  "authorization": {
+    "approved": false,
+    "owner": "Name of asset owner",
+    "basis": "Written permission / owned asset / approved lab",
+    "expires": "YYYY-MM-DD"
+  },
+  "assets": [
+    {
+      "id": "payments-test",
+      "name": "Payments test environment",
+      "type": "payment_flow",
+      "description": "A test environment or locally supplied project.",
+      "interfaces": ["source repository", "sanitized CSV export"],
+      "artifacts": []
+    }
+  ]
+}</textarea>
+      <div class="tool-input-row">
+        <button class="button button-primary" id="scopePlanButton" type="button">Generate assessment plan</button>
+        <button class="button button-outline" id="scopeResetButton" type="button">Restore example</button>
+        <span class="field-hint">Only mark approved=true when you have explicit permission.</span>
+      </div>
+      <p class="tool-status" id="scopeStatus" role="status" aria-live="polite">The example is intentionally unapproved.</p>
+      <div id="scopeResults" hidden>
+        <div class="tool-result-heading">
+          <div>
+            <div class="eyebrow">PROPOSED INVESTIGATION</div>
+            <h3 id="scopeResultTitle">Assessment plan</h3>
+            <p class="scan-meta" id="scopeMeta"></p>
+          </div>
+          <button class="button button-outline" id="scopeExportButton" type="button">Export plan ↓</button>
+        </div>
+        <div id="scopeAssets" class="scope-assets"></div>
+        <div class="limit-copy">Every proposed check needs human review and a safe test environment. The plan does not execute tests, connect to a system or change its state.</div>
+      </div>
     </section>
 
     <section class="results" id="results" hidden aria-labelledby="results-title">

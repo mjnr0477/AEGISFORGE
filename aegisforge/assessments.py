@@ -247,7 +247,7 @@ def audit_financial_csv(path: str | Path) -> dict[str, Any]:
         amount = _parse_decimal(amount_raw) if amount_raw else None
         fee = _parse_decimal(fee_raw) if fee_raw else None
 
-        if "transaction_id" in fields and not txid and not reference:
+        if ("transaction_id" in fields or "reference" in fields) and not txid and not reference:
             add("LEDGER-018", "medium", index, "Missing transaction identity", "The row has neither a transaction ID nor a usable reference.", "Require a stable identifier for traceability and idempotency.")
         if txid:
             ids[txid].append(index)

@@ -12,12 +12,13 @@ from importlib.resources import files
 from io import BytesIO
 from pathlib import Path, PurePosixPath
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from .scanner import EXCLUDED, MAX_ENTRIES, MAX_FILE_BYTES, MAX_FILES, MAX_TOTAL_BYTES, scan_directory, should_scan
 from .project_map import build_project_map
 from .assessments import MAX_FINANCIAL_CSV_BYTES, audit_financial_csv, build_assessment_plan, load_scope_manifest
 from .contracts import audit_smart_contracts
+from .dependencies import audit_dependencies, is_supported_lockfile
 from .models import Finding, SEVERITY_ORDER
 
 MAX_ARCHIVE_BYTES = 25 * 1024 * 1024
@@ -78,7 +79,7 @@ def _json_result(result: Any, project_map: Any) -> dict[str, Any]:
         "errors": list(result.errors),
     }
 
-def scan_archive_bytes(archive_bytes: bytes) -> dict[str, Any]:
+def scan_archive_bytes(archive_bytes: bytes, online_dependencies: bool = False) -> dict[str, Any]:
     """Safely extract supported source files to a temporary folder and scan them."""
     if not isinstance(archive_bytes, bytes) or not archive_bytes:
         raise ArchiveValidationError("archive is empty")
@@ -106,7 +107,7 @@ def scan_archive_bytes(archive_bytes: bytes) -> dict[str, Any]:
                 seen.add(canonical)
                 if any(part.casefold() in EXCLUDED for part in parts):
                     continue
-                if is_directory or not should_scan(Path(name)):
+                if is_directory or not (should_scan(Path(name)) or is_supported_lockfile(Path(name))):
                     continue
                 if info.file_size > MAX_FILE_BYTES:
                     raise ArchiveValidationError(f"source file exceeds the {MAX_FILE_BYTES}-byte limit: {name}")
@@ -152,7 +153,9 @@ def scan_archive_bytes(archive_bytes: bytes) -> dict[str, Any]:
                 ))
             result.findings.sort(key=lambda finding: (SEVERITY_ORDER.get(finding.severity, 99), finding.path, finding.line, finding.rule_id))
             result.errors.extend(contract_result["errors"])
-            return _json_result(result, project_map)
+            payload = _json_result(result, project_map)
+            payload["dependency_audit"] = audit_dependencies(root, online=online_dependencies)
+            return payload
 
 class AegisForgeLocalServer(ThreadingHTTPServer):
     daemon_threads = True
@@ -255,13 +258,16 @@ class AegisForgeRequestHandler(BaseHTTPRequestHandler):
             self._send_json(403, {"error": "Same-origin local requests are required."})
             return
 
-        path = urlsplit(self.path).path
+        parsed_path = urlsplit(self.path)
+        path = parsed_path.path
         if path == "/api/scan":
             body = self._read_body(("application/zip",), MAX_ARCHIVE_BYTES)
             if body is None:
                 return
+            options = parse_qs(parsed_path.query, keep_blank_values=True)
+            online_dependencies = options.get("online-dependencies", []) == ["1"]
             try:
-                result = scan_archive_bytes(body)
+                result = scan_archive_bytes(body, online_dependencies=online_dependencies)
             except ArchiveValidationError as exc:
                 self._send_json(400, {"error": str(exc)})
                 return

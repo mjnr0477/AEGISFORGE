@@ -38,6 +38,15 @@ class WebAssetTests(unittest.TestCase):
         self.assertIn('/api/finance-audit',script)
         self.assertIn('/api/assessment-plan',script)
 
+    def test_workbench_exposes_opt_in_dependency_audit(self):
+        package=files("aegisforge")
+        html=package.joinpath("web","index.html").read_text(encoding="utf-8")
+        script=package.joinpath("web","app.js").read_text(encoding="utf-8")
+        self.assertIn('id="dependencyOnline"',html)
+        self.assertIn('id="dependencyAudit"',html)
+        self.assertIn("online-dependencies=1",script)
+        self.assertIn("renderDependencyAudit",script)
+
     def test_finding_rendering_does_not_use_inner_html(self):
         script=files("aegisforge").joinpath("web","app.js").read_text(encoding="utf-8")
         self.assertNotIn(".innerHTML",script)

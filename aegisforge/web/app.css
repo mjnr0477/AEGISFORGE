@@ -218,3 +218,26 @@ button:disabled { cursor:not-allowed; opacity:.52; }
   .tool-result-heading { align-items:flex-start; }
   .tool-input-row > .button { width:100%; }
 }
+
+
+.dependency-opt-in {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 14px 0 2px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #141a1d;
+  color: var(--text);
+  cursor: pointer;
+}
+.dependency-opt-in input { flex: 0 0 auto; width: 16px; height: 16px; margin: 1px 0 0; accent-color: var(--accent); }
+.dependency-opt-in strong { display: block; font-size: 11px; font-weight: 600; }
+.dependency-opt-in small { display: block; margin-top: 4px; color: var(--muted); font-size: 10px; line-height: 1.5; }
+.dependency-audit-panel { margin-top: 24px; }
+.dependency-advisory-link { display: inline-block; margin-top: 11px; color: var(--accent); font: 10px var(--mono); text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 760px) {
+  .dependency-opt-in { padding: 10px; }
+  .dependency-audit-panel .project-map-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

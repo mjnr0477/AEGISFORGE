@@ -2,9 +2,9 @@
 
 **Scope-bound system discovery and security assessment workbench.** AegisForge is being expanded beyond source scanning to build target-specific investigation plans for financial systems, payment flows, crypto exchanges, smart contracts, brokers, servers, network appliances, IoT devices and robots. It analyzes locally supplied evidence, produces findings and test hypotheses, and keeps every assessment inside a declared authorization boundary. It remains local-first and does not require an external AI API, telemetry service or cloud model.
 
-## Development build: 0.5.0
+## Development build: 0.6.0
 
-The repository includes the existing source/configuration scanner, Python project mapper and deterministic repair runner, plus a scope manifest and target-specific assessment planner, an offline financial-ledger CSV auditor, and an offline Solidity source-pattern auditor. The new planning and audit commands do not interact with live banks, brokerages, wallets, devices or networks.
+The repository includes the source/configuration scanner, Python project mapper and deterministic repair runner, an authorization-scoped assessment planner, a financial-ledger CSV auditor, a Solidity source-pattern auditor, and a dependency inventory with optional OSV.dev advisory lookup. The dependency inventory works offline; online vulnerability lookup is an explicit opt-in. Other planning and audit commands do not interact with live banks, brokerages, wallets, devices or networks.
 
 ### Included checks
 
@@ -71,6 +71,16 @@ aegisforge finance-audit transactions.csv --format json --output finance-report.
 
 This command reviews a local CSV export for candidate issues such as duplicate transaction IDs, repeated references with matching amounts/currencies, missing identity/amount/currency/status evidence, malformed amounts, negative or excessive fees, inconsistent event times, mixed currencies inside a journal group and unbalanced debit/credit totals. It is a read-only heuristic check. It does not connect to a bank, exchange or broker, and it does not change accounts, balances, orders or transactions.
 
+### Dependency inventory and vulnerability lookup
+
+~~~bash
+aegisforge deps-audit ./my-project
+aegisforge deps-audit ./my-project --format json --output dependencies.json
+aegisforge deps-audit ./my-project --online
+~~~
+
+The default command is offline and inventories resolved versions from supported lockfiles: pinned Python requirements, Poetry/Pipfile, npm, Cargo, Go, Composer, RubyGems and Gradle. It does not install, resolve or modify packages. Add `--online` to query the public OSV.dev vulnerability database. That opt-in request sends only package ecosystem, name and resolved version; it does not upload source code, local paths, secrets or lockfile contents. Vulnerability matches are advisory leads, not proof that vulnerable code is reachable or exploitable. Unsupported lockfile formats and unpinned manifest ranges are not silently guessed.
+
 ### Smart-contract source review
 
 ~~~bash
@@ -92,6 +102,8 @@ The project map indexes Python modules, imports, classes, functions, and syntact
 ### Local data-flow checks
 
 The scanner follows common Flask, ASGI and Django request expressions, `input()`, and `sys.argv` through simple local assignments and supported async iteration. It checks whether those values reach the actual code, command, or SQL query-text argument of `eval`/`exec`, shell-enabled subprocess calls, and `execute()`. Findings include the input source line and sink location. Lambda definitions are not treated as executed return values, although sinks inside lambda bodies are inspected. It deliberately does not flag tainted values used only as parameterized SQL values. The analyzer does not track flows across function boundaries, prove sanitizer correctness, or cover every framework and source/sink. Treat results as review candidates, not proof of exploitability.
+
+The source-scan panel also inventories supported dependency lockfiles from the uploaded ZIP. By default this remains an offline inventory. Its **Check dependencies against OSV.dev** checkbox is the explicit opt-in for an online advisory lookup; only package coordinates are transmitted.
 
 ### Local browser assessment tools
 

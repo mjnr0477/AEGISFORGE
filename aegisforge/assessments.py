@@ -17,6 +17,8 @@ from pathlib import Path
 from typing import Any
 
 SCHEMA_VERSION = 1
+MAX_FINANCIAL_CSV_BYTES = 20_000_000
+MAX_FINANCIAL_CSV_ROWS = 250_000
 
 TARGETS: dict[str, dict[str, Any]] = {
     "web_app": {
@@ -201,13 +203,19 @@ def audit_financial_csv(path: str | Path) -> dict[str, Any]:
     source = Path(path).expanduser()
     if not source.exists() or not source.is_file():
         raise FileNotFoundError(f"financial export not found: {source}")
+    if source.stat().st_size > MAX_FINANCIAL_CSV_BYTES:
+        raise ValueError(f"financial export exceeds {MAX_FINANCIAL_CSV_BYTES} bytes")
     findings: list[dict[str, Any]] = []
     with source.open("r", encoding="utf-8-sig", newline="") as handle:
         reader = csv.DictReader(handle)
         if not reader.fieldnames:
             raise ValueError("CSV must contain a header row")
         fields = _field_map(list(reader.fieldnames))
-        rows = list(reader)
+        rows = []
+        for row in reader:
+            if len(rows) >= MAX_FINANCIAL_CSV_ROWS:
+                raise ValueError(f"financial export exceeds {MAX_FINANCIAL_CSV_ROWS} data rows")
+            rows.append(row)
 
     def add(code: str, severity: str, row: int, title: str, detail: str, recommendation: str) -> None:
         findings.append({
@@ -219,6 +227,9 @@ def audit_financial_csv(path: str | Path) -> dict[str, Any]:
         add("LEDGER-000", "info", 0, "No transaction rows", "The CSV contains headers but no data rows.", "Supply a representative export.")
     if "transaction_id" not in fields and "reference" not in fields:
         add("LEDGER-001", "high", 1, "No transaction identity field", "Neither a transaction ID nor reference column was recognized.", "Include a stable transaction ID and an idempotency or external reference.")
+    for required in ("amount", "currency", "status"):
+        if required not in fields:
+            add("LEDGER-017", "medium", 1, f"Missing {required} evidence column", f"No recognized {required} column was found, so related integrity checks cannot run.", f"Include a {required} field or document why it is not applicable.")
 
     ids: dict[str, list[int]] = defaultdict(list)
     refs: dict[tuple[str, str, str], list[int]] = defaultdict(list)
@@ -236,6 +247,8 @@ def audit_financial_csv(path: str | Path) -> dict[str, Any]:
         amount = _parse_decimal(amount_raw) if amount_raw else None
         fee = _parse_decimal(fee_raw) if fee_raw else None
 
+        if "transaction_id" in fields and not txid and not reference:
+            add("LEDGER-018", "medium", index, "Missing transaction identity", "The row has neither a transaction ID nor a usable reference.", "Require a stable identifier for traceability and idempotency.")
         if txid:
             ids[txid].append(index)
         if reference and amount is not None and currency:

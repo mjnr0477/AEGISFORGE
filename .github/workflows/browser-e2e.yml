@@ -22,9 +22,12 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
       - name: Install Playwright and Chromium
         run: |
-          npm install --prefix /tmp/aegisforge-playwright --no-save playwright@1.56.1
+          npm install --prefix /tmp/aegisforge-playwright --no-save playwright@1.65.0
           node /tmp/aegisforge-playwright/node_modules/playwright/cli.js install --with-deps chromium
       - name: Build the harmless scanner fixture
         run: python tests/browser/make_smoke_archive.py /tmp/aegisforge-browser-smoke.zip

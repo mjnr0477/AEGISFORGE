@@ -16,6 +16,9 @@ from urllib.parse import urlsplit
 
 from .scanner import EXCLUDED, MAX_ENTRIES, MAX_FILE_BYTES, MAX_FILES, MAX_TOTAL_BYTES, scan_directory, should_scan
 from .project_map import build_project_map
+from .assessments import MAX_FINANCIAL_CSV_BYTES, audit_financial_csv, build_assessment_plan, load_scope_manifest
+from .contracts import audit_smart_contracts
+from .models import Finding, SEVERITY_ORDER
 
 MAX_ARCHIVE_BYTES = 25 * 1024 * 1024
 MAX_ARCHIVE_ENTRIES = min(MAX_ENTRIES, 10_000)
@@ -133,6 +136,22 @@ def scan_archive_bytes(archive_bytes: bytes) -> dict[str, Any]:
                 destination.write_bytes(content)
             result = scan_directory(root)
             project_map = build_project_map(root)
+            contract_result = audit_smart_contracts(root)
+            for item in contract_result["findings"]:
+                result.findings.append(Finding(
+                    rule_id=item["code"],
+                    severity=item["severity"],
+                    title=item["title"],
+                    message="Solidity source pattern detected; review the surrounding code and validate in an isolated test environment.",
+                    path=item["path"],
+                    line=item["line"],
+                    column=1,
+                    evidence=item["evidence"],
+                    remediation=item["recommendation"],
+                    confidence=item["confidence"],
+                ))
+            result.findings.sort(key=lambda finding: (SEVERITY_ORDER.get(finding.severity, 99), finding.path, finding.line, finding.rule_id))
+            result.errors.extend(contract_result["errors"])
             return _json_result(result, project_map)
 
 class AegisForgeLocalServer(ThreadingHTTPServer):
@@ -200,6 +219,34 @@ class AegisForgeRequestHandler(BaseHTTPRequestHandler):
             return
         self._send_bytes(200, body, content_type)
 
+    def _read_body(self, expected_types: tuple[str, ...], max_bytes: int) -> bytes | None:
+        if self.headers.get("Transfer-Encoding"):
+            self._send_json(400, {"error": "Chunked transfer encoding is not supported."})
+            return None
+        if self.headers.get_content_type() not in expected_types:
+            self._send_json(415, {"error": "Unsupported content type for this assessment."})
+            return None
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            self._send_json(411, {"error": "A valid Content-Length header is required."})
+            return None
+        if length <= 0:
+            self._send_json(400, {"error": "Request body is empty."})
+            return None
+        if length > max_bytes:
+            self._send_json(413, {"error": f"Request body exceeds the {max_bytes}-byte limit."})
+            return None
+        try:
+            body = self.rfile.read(length)
+        except (TimeoutError, OSError):
+            self._send_json(408, {"error": "Upload timed out."})
+            return None
+        if len(body) != length:
+            self._send_json(400, {"error": "Upload ended before the declared content length."})
+            return None
+        return body
+
     def do_POST(self) -> None:
         if not self._check_host():
             self._send_json(403, {"error": "Only loopback Host headers are accepted."})
@@ -207,43 +254,66 @@ class AegisForgeRequestHandler(BaseHTTPRequestHandler):
         if not self._check_origin():
             self._send_json(403, {"error": "Same-origin local requests are required."})
             return
-        if urlsplit(self.path).path != "/api/scan":
-            self._send_json(404, {"error": "Not found."})
+
+        path = urlsplit(self.path).path
+        if path == "/api/scan":
+            body = self._read_body(("application/zip",), MAX_ARCHIVE_BYTES)
+            if body is None:
+                return
+            try:
+                result = scan_archive_bytes(body)
+            except ArchiveValidationError as exc:
+                self._send_json(400, {"error": str(exc)})
+                return
+            except (OSError, ValueError, RuntimeError) as exc:
+                self._send_json(422, {"error": f"Local scan could not be completed: {exc}"})
+                return
+            self._send_json(200, result)
             return
-        if self.headers.get("Transfer-Encoding"):
-            self._send_json(400, {"error": "Chunked transfer encoding is not supported."})
+
+        if path == "/api/finance-audit":
+            body = self._read_body(("text/csv", "application/csv"), MAX_FINANCIAL_CSV_BYTES)
+            if body is None:
+                return
+            with tempfile.TemporaryDirectory(prefix="aegisforge-finance-") as temporary:
+                source = Path(temporary) / "financial-export.csv"
+                try:
+                    source.write_bytes(body)
+                    result = audit_financial_csv(source)
+                except (OSError, ValueError) as exc:
+                    self._send_json(422, {"error": f"Financial export could not be analyzed: {exc}"})
+                    return
+            self._send_json(200, result)
             return
-        if self.headers.get_content_type() != "application/zip":
-            self._send_json(415, {"error": "Send a ZIP archive using application/zip."})
+
+        if path == "/api/assessment-plan":
+            body = self._read_body(("application/json",), 2 * 1024 * 1024)
+            if body is None:
+                return
+            try:
+                payload = json.loads(body.decode("utf-8"))
+                if not isinstance(payload, dict):
+                    raise ValueError("assessment manifest must be a JSON object")
+                assets = payload.get("assets", [])
+                if not isinstance(assets, list):
+                    raise ValueError("assets must be a list")
+                if any(not isinstance(asset, dict) or asset.get("artifacts", []) for asset in assets):
+                    raise ValueError("Browser planning accepts asset metadata only; use the CLI for local evidence-file paths.")
+                with tempfile.TemporaryDirectory(prefix="aegisforge-scope-") as temporary:
+                    manifest_path = Path(temporary) / "scope.json"
+                    manifest_path.write_text(json.dumps(payload), encoding="utf-8")
+                    manifest = load_scope_manifest(manifest_path)
+                    result = build_assessment_plan(manifest)
+            except PermissionError as exc:
+                self._send_json(403, {"error": str(exc)})
+                return
+            except (UnicodeDecodeError, json.JSONDecodeError, OSError, ValueError) as exc:
+                self._send_json(400, {"error": f"Assessment manifest is invalid: {exc}"})
+                return
+            self._send_json(200, result)
             return
-        try:
-            length = int(self.headers.get("Content-Length", ""))
-        except ValueError:
-            self._send_json(411, {"error": "A valid Content-Length header is required."})
-            return
-        if length <= 0:
-            self._send_json(400, {"error": "Archive is empty."})
-            return
-        if length > MAX_ARCHIVE_BYTES:
-            self._send_json(413, {"error": "Archive exceeds the 25 MB request limit."})
-            return
-        try:
-            body = self.rfile.read(length)
-        except (TimeoutError, OSError):
-            self._send_json(408, {"error": "Upload timed out."})
-            return
-        if len(body) != length:
-            self._send_json(400, {"error": "Upload ended before the declared content length."})
-            return
-        try:
-            result = scan_archive_bytes(body)
-        except ArchiveValidationError as exc:
-            self._send_json(400, {"error": str(exc)})
-            return
-        except (OSError, ValueError, RuntimeError) as exc:
-            self._send_json(422, {"error": f"Local scan could not be completed: {exc}"})
-            return
-        self._send_json(200, result)
+
+        self._send_json(404, {"error": "Not found."})
 
 def create_server(host: str = "127.0.0.1", port: int = 8765) -> AegisForgeLocalServer:
     """Create an HTTP server bound exclusively to an IPv4/IPv6 loopback address."""

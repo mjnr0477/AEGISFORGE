@@ -27,6 +27,17 @@ class WebAssetTests(unittest.TestCase):
         self.assertIn('id="projectMap"',html)
         self.assertIn('renderProjectMap',script)
 
+    def test_workbench_includes_finance_and_assessment_tools(self):
+        package=files("aegisforge")
+        html=package.joinpath("web","index.html").read_text(encoding="utf-8")
+        script=package.joinpath("web","app.js").read_text(encoding="utf-8")
+        self.assertIn('id="tool-finance"',html)
+        self.assertIn('id="tool-scope"',html)
+        self.assertIn('data-tool="finance"',html)
+        self.assertIn('data-tool="scope"',html)
+        self.assertIn('/api/finance-audit',script)
+        self.assertIn('/api/assessment-plan',script)
+
     def test_finding_rendering_does_not_use_inner_html(self):
         script=files("aegisforge").joinpath("web","app.js").read_text(encoding="utf-8")
         self.assertNotIn(".innerHTML",script)

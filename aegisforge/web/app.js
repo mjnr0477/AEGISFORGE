@@ -283,3 +283,190 @@ byId("filters").addEventListener("click", (event) => {
   }
   renderFindings();
 });
+
+
+// Additional local-only assessment tools.
+const stateTools = { financeFile: null, financeResult: null, scopeResult: null };
+const financeInput = byId("financeFile");
+const financeButton = byId("financeAuditButton");
+const scopeEditor = byId("scopeManifest");
+const scopePlanButton = byId("scopePlanButton");
+const defaultScopeManifest = scopeEditor.value;
+
+function setToolStatus(id, message, tone = "") {
+  const node = byId(id);
+  node.textContent = message;
+  node.className = "tool-status" + (tone ? " " + tone : "");
+}
+
+function downloadJson(payload, filename) {
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function selectTool(name) {
+  const ids = { source: "tool-source", finance: "tool-finance", scope: "tool-scope" };
+  for (const [key, id] of Object.entries(ids)) byId(id).hidden = key !== name;
+  resultsSection.hidden = name !== "source" || !state.result;
+  for (const button of document.querySelectorAll(".tool-tab")) {
+    const active = button.dataset.tool === name;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", active ? "true" : "false");
+  }
+}
+
+for (const button of document.querySelectorAll(".tool-tab")) {
+  button.addEventListener("click", () => selectTool(button.dataset.tool));
+}
+
+financeInput.addEventListener("change", () => {
+  const file = financeInput.files && financeInput.files[0];
+  stateTools.financeFile = file || null;
+  byId("financeFileName").textContent = file ? file.name + " · " + humanBytes(file.size) : "No file selected";
+  financeButton.disabled = !file;
+  byId("financeResults").hidden = true;
+  setToolStatus("financeStatus", file ? "CSV selected. Ready for a read-only audit." : "No file has been selected.");
+});
+
+function renderFinanceResult(result) {
+  const summary = byId("financeSummary");
+  const findings = byId("financeFindings");
+  summary.replaceChildren();
+  findings.replaceChildren();
+  for (const severity of ["critical", "high", "medium", "low", "info"]) {
+    const cell = element("div", "summary-cell " + severity);
+    cell.append(element("span", "summary-count", result.summary[severity] || 0));
+    cell.append(element("span", "summary-label", severity));
+    summary.append(cell);
+  }
+  byId("financeMeta").textContent = result.rows_analyzed + " rows inspected · " + Object.keys(result.columns_recognized || {}).length + " field types recognized";
+  if (!result.findings.length) {
+    findings.append(element("div", "empty-state", "No anomalies matched these checks. This is not proof that the financial data is correct."));
+  } else {
+    for (const finding of result.findings) {
+      const card = element("article", "finding-card " + finding.severity);
+      const top = element("div", "finding-top");
+      top.append(element("span", "finding-rule", finding.code));
+      top.append(element("span", "severity " + finding.severity, finding.severity));
+      card.append(top);
+      card.append(element("h3", "", finding.title));
+      card.append(element("div", "finding-location", finding.row ? "CSV row " + finding.row : "Journal-level finding"));
+      card.append(element("p", "finding-message", finding.detail));
+      const recommendation = element("div", "remediation");
+      recommendation.append(element("strong", "", "REVIEW"));
+      recommendation.append(document.createTextNode(" " + finding.recommendation));
+      card.append(recommendation);
+      findings.append(card);
+    }
+  }
+  byId("financeResults").hidden = false;
+}
+
+financeButton.addEventListener("click", async () => {
+  const file = stateTools.financeFile;
+  if (!file) return;
+  if (file.size === 0 || file.size > 20 * 1024 * 1024) {
+    setToolStatus("financeStatus", "Select a non-empty CSV no larger than 20 MB.", "error");
+    return;
+  }
+  financeButton.disabled = true;
+  setToolStatus("financeStatus", "Auditing the selected export locally. No account or institution is contacted.");
+  try {
+    const response = await fetch("/api/finance-audit", {
+      method: "POST",
+      headers: { "Content-Type": "text/csv" },
+      body: file,
+      cache: "no-store",
+      credentials: "same-origin",
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "Financial audit failed (" + response.status + ").");
+    stateTools.financeResult = payload;
+    renderFinanceResult(payload);
+    setToolStatus("financeStatus", "Audit complete. Review each candidate anomaly against the original evidence.", "success");
+  } catch (error) {
+    setToolStatus("financeStatus", error.message || "Financial audit failed.", "error");
+  } finally {
+    financeButton.disabled = !stateTools.financeFile;
+  }
+});
+
+byId("financeExportButton").addEventListener("click", () => {
+  if (stateTools.financeResult) downloadJson(stateTools.financeResult, "aegisforge-financial-audit.json");
+});
+
+function renderAssessmentPlan(plan) {
+  const container = byId("scopeAssets");
+  container.replaceChildren();
+  byId("scopeResultTitle").textContent = plan.scope || "Assessment plan";
+  byId("scopeMeta").textContent = plan.assets.length + " declared asset(s) · owner: " + plan.authorization.owner + " · basis: " + plan.authorization.basis;
+  for (const asset of plan.assets) {
+    const card = element("article", "scope-asset-card");
+    const header = element("div", "scope-asset-heading");
+    header.append(element("div", "eyebrow", asset.type_label));
+    header.append(element("h3", "", asset.name));
+    card.append(header);
+    card.append(element("p", "scope-focus", "Focus: " + asset.focus_areas.join(" · ")));
+    card.append(element("p", "scope-focus", "Declared interfaces: " + (asset.interfaces_declared.join(", ") || "none")));
+    const list = element("div", "scope-test-list");
+    for (const test of asset.tests) {
+      const row = element("div", "scope-test");
+      const testTitle = element("strong", "", test.id + " · " + test.title);
+      row.append(testTitle);
+      row.append(element("p", "", test.hypothesis));
+      row.append(element("span", "scope-method", test.method.replaceAll("_", " ") + " · human approval required"));
+      list.append(row);
+    }
+    card.append(list);
+    container.append(card);
+  }
+  byId("scopeResults").hidden = false;
+}
+
+scopePlanButton.addEventListener("click", async () => {
+  let manifest;
+  try {
+    manifest = JSON.parse(scopeEditor.value);
+  } catch (error) {
+    setToolStatus("scopeStatus", "The manifest is not valid JSON: " + error.message, "error");
+    return;
+  }
+  scopePlanButton.disabled = true;
+  setToolStatus("scopeStatus", "Validating authorization and preparing target-specific checks…");
+  try {
+    const response = await fetch("/api/assessment-plan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(manifest),
+      cache: "no-store",
+      credentials: "same-origin",
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "Assessment plan could not be generated.");
+    stateTools.scopeResult = payload;
+    renderAssessmentPlan(payload);
+    setToolStatus("scopeStatus", "Plan generated. No target was contacted and no test was executed.", "success");
+  } catch (error) {
+    setToolStatus("scopeStatus", error.message || "Assessment plan failed.", "error");
+  } finally {
+    scopePlanButton.disabled = false;
+  }
+});
+
+byId("scopeResetButton").addEventListener("click", () => {
+  scopeEditor.value = defaultScopeManifest;
+  stateTools.scopeResult = null;
+  byId("scopeResults").hidden = true;
+  setToolStatus("scopeStatus", "The example is intentionally unapproved.");
+});
+
+byId("scopeExportButton").addEventListener("click", () => {
+  if (stateTools.scopeResult) downloadJson(stateTools.scopeResult, "aegisforge-assessment-plan.json");
+});

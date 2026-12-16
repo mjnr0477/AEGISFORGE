@@ -161,7 +161,7 @@ ALIASES = {
     "processed_at": {"processed_at", "settled_at", "completed_at", "posted_at"},
     "debit": {"debit", "debit_amount"},
     "credit": {"credit", "credit_amount"},
-    "journal_id": {"journal_id", "batch_id", "entry_group", "transaction_id", "txn_id"},
+    "journal_id": {"journal_id", "batch_id", "entry_group"},
 }
 
 def _normalise_header(value: str) -> str:

@@ -38,9 +38,9 @@ class FinancialAuditTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "ledger.csv"
             rows = [
-                ["transaction_id", "account", "debit", "credit", "currency"],
-                ["J-1", "cash", "100.00", "0", "KES"],
-                ["J-1", "revenue", "0", "100.00", "KES"],
+                ["journal_id", "transaction_id", "account", "debit", "credit", "currency"],
+                ["J-1", "T-1", "cash", "100.00", "0", "KES"],
+                ["J-1", "T-1", "revenue", "0", "100.00", "KES"],
             ]
             with path.open("w", newline="", encoding="utf-8") as handle:
                 csv.writer(handle).writerows(rows)

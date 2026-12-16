@@ -79,6 +79,16 @@ The project map indexes Python modules, imports, classes, functions, and syntact
 
 The scanner follows common Flask, ASGI and Django request expressions, `input()`, and `sys.argv` through simple local assignments and supported async iteration. It checks whether those values reach the actual code, command, or SQL query-text argument of `eval`/`exec`, shell-enabled subprocess calls, and `execute()`. Findings include the input source line and sink location. Lambda definitions are not treated as executed return values, although sinks inside lambda bodies are inspected. It deliberately does not flag tainted values used only as parameterized SQL values. The analyzer does not track flows across function boundaries, prove sanitizer correctness, or cover every framework and source/sink. Treat results as review candidates, not proof of exploitability.
 
+### Local browser assessment tools
+
+Start the browser workbench on the device that contains the files:
+
+~~~bash
+aegisforge serve
+~~~
+
+Alongside the original source scanner, the browser workbench includes **Financial audit** and **Assessment planner** tools. Financial audit accepts a local CSV export and returns candidate ledger/payment anomalies without changing the file. The planner accepts a JSON manifest, requires an explicit authorization approval, and creates a tailored test checklist for the declared asset types. Neither tool contacts a live bank, broker, exchange, network or device. Reports can be exported as JSON.
+
 ### Local browser workbench
 
 Run on the same phone or computer that contains the archive:

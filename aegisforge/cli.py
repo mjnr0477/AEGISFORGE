@@ -7,6 +7,7 @@ from pathlib import Path
 from . import __version__
 from .autonomy import create_local_registry, run_audit_mission
 from .assessments import audit_financial_csv, build_assessment_plan, load_scope_manifest, scope_template
+from .contracts import audit_smart_contracts
 from .baselines import compare_with_baseline, create_baseline, load_baseline
 from .models import SEVERITY_ORDER
 from .project_map import build_project_map
@@ -78,6 +79,11 @@ def build_parser() -> argparse.ArgumentParser:
     finance.add_argument("--format", choices=("text", "json"), default="text")
     finance.add_argument("--output", help="Write the report to a file")
 
+    contract = commands.add_parser("contract-audit", help="Review Solidity source patterns offline; no chain interaction")
+    contract.add_argument("target", help="Solidity file or local project directory")
+    contract.add_argument("--format", choices=("text", "json"), default="text")
+    contract.add_argument("--output", help="Write the report to a file")
+
     return parser
 
 def _run_scope_init(args: argparse.Namespace) -> int:
@@ -135,6 +141,29 @@ def _run_finance_audit(args: argparse.Namespace) -> int:
     if status:
         return status
     return 1 if result["summary"]["critical"] or result["summary"]["high"] else 0
+
+def _run_contract_audit(args: argparse.Namespace) -> int:
+    result = audit_smart_contracts(args.target)
+    if args.format == "json":
+        report = json.dumps(result, indent=2, ensure_ascii=False) + "\n"
+    else:
+        lines = [
+            "AegisForge Smart Contract Source Audit",
+            f"Solidity files analyzed: {result['files_analyzed']}",
+            f"Findings: {len(result['findings'])}",
+        ]
+        for finding in result["findings"]:
+            lines.append(f"[{finding['severity'].upper()}] {finding['code']} {finding['path']}:{finding['line']} — {finding['title']}")
+            lines.append(f"  Evidence: {finding['evidence']}")
+            lines.append(f"  Review: {finding['recommendation']}")
+        if result["errors"]:
+            lines.extend(["", "ERRORS:"] + [f"  {item}" for item in result["errors"]])
+        lines.extend(["", "LIMITATIONS:"] + [f"  - {item}" for item in result["limitations"]])
+        report = "\n".join(lines) + "\n"
+    status = _write_report(report, args.output)
+    if status:
+        return status
+    return 2 if result["errors"] else (1 if any(item["severity"] in {"critical", "high"} for item in result["findings"]) else 0)
 
 def _write_report(report: str, destination: str | None) -> int:
     if not destination:
@@ -313,6 +342,8 @@ def main(argv=None) -> int:
             return _run_scope_plan(args)
         if args.command == "finance-audit":
             return _run_finance_audit(args)
+        if args.command == "contract-audit":
+            return _run_contract_audit(args)
         if args.command == "mission" and args.mission_action == "audit":
             return _run_mission(args)
         if args.command == "scan":

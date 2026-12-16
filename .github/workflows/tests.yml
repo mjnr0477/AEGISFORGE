@@ -62,7 +62,9 @@ jobs:
                   f"Hosted preview version label must contain {preview_expected!r} exactly once"
               )
           scanner = Path("hosted-preview/scan.html").read_text(encoding="utf-8")
-          if "scan-worker.mjs" not in scanner or "pyodide" not in scanner.lower():
+          scanner_script = Path("hosted-preview/scan.js").read_text(encoding="utf-8")
+          scanner_worker = Path("hosted-preview/scan-worker.mjs").read_text(encoding="utf-8")
+          if 'src="./scan.js"' not in scanner or "scan-worker.mjs" not in scanner_script or "pyodide" not in scanner_worker.lower():
               raise SystemExit("Browser scanner page is missing its worker runtime")
           print(f"Browser and sample preview version labels match package version {__version__}.")
           PY

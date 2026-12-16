@@ -376,7 +376,7 @@ def query_osv(dependencies: list[dict[str, Any]], timeout: float = 12.0) -> tupl
 
     for offset in range(0, len(dependencies), BATCH_SIZE):
         batch = dependencies[offset:offset + BATCH_SIZE]
-        pending = [(item, None) for item in batch]
+        pending = [(index, item, None) for index, item in enumerate(batch)]
         seen_for_dependency: dict[int, set[str]] = {
             index: set() for index in range(len(batch))
         }
@@ -385,7 +385,7 @@ def query_osv(dependencies: list[dict[str, Any]], timeout: float = 12.0) -> tupl
             if not pending:
                 break
             queries = []
-            for dependency, page_token in pending:
+            for _, dependency, page_token in pending:
                 query = {
                     "package": {"name": dependency["name"], "ecosystem": dependency["ecosystem"]},
                     "version": dependency["version"],
@@ -406,7 +406,7 @@ def query_osv(dependencies: list[dict[str, Any]], timeout: float = 12.0) -> tupl
                 break
 
             next_pending = []
-            for (dependency, _), result in zip(pending, results):
+            for (dependency_index, dependency, _), result in zip(pending, results):
                 if not isinstance(result, dict):
                     errors.append(f"OSV returned an invalid result for {dependency['name']} {dependency['version']}")
                     continue
@@ -416,7 +416,6 @@ def query_osv(dependencies: list[dict[str, Any]], timeout: float = 12.0) -> tupl
                     errors.append(f"OSV returned an invalid vulnerability list for {dependency['name']} {dependency['version']}")
                     vulnerabilities = []
 
-                dependency_index = batch.index(dependency)
                 seen_ids = seen_for_dependency[dependency_index]
                 for vulnerability in vulnerabilities:
                     if not isinstance(vulnerability, dict):
@@ -469,7 +468,7 @@ def query_osv(dependencies: list[dict[str, Any]], timeout: float = 12.0) -> tupl
                     if not isinstance(token, str) or not token or len(token) > 2048 or any(ch in token for ch in "\\r\\n\\x00"):
                         errors.append(f"OSV returned an invalid pagination token for {dependency['name']} {dependency['version']}")
                     else:
-                        next_pending.append((dependency, token))
+                        next_pending.append((dependency_index, dependency, token))
 
             pending = next_pending
             if pending and page_number == MAX_QUERY_PAGES:

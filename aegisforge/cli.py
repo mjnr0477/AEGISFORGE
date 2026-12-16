@@ -86,7 +86,7 @@ def _run_scope_init(args: argparse.Namespace) -> int:
         print(f"AegisForge: refusing to overwrite existing file: {destination}", file=sys.stderr)
         return 2
     destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(json.dumps(scope_template(), indent=2, ensure_ascii=False) + "\\n", encoding="utf-8")
+    destination.write_text(json.dumps(scope_template(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"Authorization template created: {destination}")
     print("Review it, set authorization.approved to true only when written permission exists, and list only assets you are authorized to assess.")
     return 0
@@ -95,7 +95,7 @@ def _run_scope_plan(args: argparse.Namespace) -> int:
     manifest = load_scope_manifest(args.path)
     plan = build_assessment_plan(manifest)
     if args.format == "json":
-        report = json.dumps(plan, indent=2, ensure_ascii=False) + "\\n"
+        report = json.dumps(plan, indent=2, ensure_ascii=False) + "\n"
     else:
         lines = [
             f"AegisForge assessment plan: {plan['scope']}",
@@ -110,13 +110,13 @@ def _run_scope_plan(args: argparse.Namespace) -> int:
             for test in asset["tests"]:
                 lines.append(f"  [{test['id']}] {test['title']} — {test['hypothesis']} ({test['method']})")
         lines.extend(["", "OPERATING LIMITS:"] + [f"  - {item}" for item in plan["operating_limits"]])
-        report = "\\n".join(lines) + "\\n"
+        report = "\n".join(lines) + "\n"
     return _write_report(report, args.output)
 
 def _run_finance_audit(args: argparse.Namespace) -> int:
     result = audit_financial_csv(args.target)
     if args.format == "json":
-        report = json.dumps(result, indent=2, ensure_ascii=False) + "\\n"
+        report = json.dumps(result, indent=2, ensure_ascii=False) + "\n"
     else:
         summary = result["summary"]
         lines = [
@@ -130,7 +130,7 @@ def _run_finance_audit(args: argparse.Namespace) -> int:
             lines.append(f"  {finding['detail']}")
             lines.append(f"  Recommendation: {finding['recommendation']}")
         lines.extend(["", "LIMITATIONS:"] + [f"  - {item}" for item in result["limitations"]])
-        report = "\\n".join(lines) + "\\n"
+        report = "\n".join(lines) + "\n"
     status = _write_report(report, args.output)
     if status:
         return status

@@ -36,7 +36,7 @@ function chooseFile(file) {
     return;
   }
   if (file.size > MAX_ARCHIVE_BYTES) {
-    setStatus("The archive exceeds the 25 MB limit.", "error");
+    setStatus("The archive exceeds the 8 MB browser limit.", "error");
     return;
   }
   state.file = file;
@@ -45,7 +45,7 @@ function chooseFile(file) {
   byId("fileRow").hidden = false;
   scanButton.disabled = false;
   resultsSection.hidden = true;
-  setStatus("Archive selected. Ready for a local scan.");
+  setStatus("Archive selected. Ready for a browser scan.");
 }
 
 function clearFile() {

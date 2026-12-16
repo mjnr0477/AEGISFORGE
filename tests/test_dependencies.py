@@ -7,6 +7,10 @@ from unittest.mock import patch
 from aegisforge.dependencies import (
     _parse_go_sum,
     _parse_npm_lock,
+    _parse_pipfile_lock,
+    _parse_composer_lock,
+    _parse_gemfile_lock,
+    _parse_gradle_lock,
     _parse_requirements,
     _parse_simple_toml_lock,
     audit_dependencies,
@@ -63,6 +67,26 @@ class DependencyParserTests(unittest.TestCase):
         self.assertEqual(len(parsed), 1)
         self.assertEqual(parsed[0]["version"], "v0.15.0")
 
+    def test_pipfile_composer_gems_and_gradle_lockfiles(self):
+        pipfile = _parse_pipfile_lock(
+            {"default": {"flask": {"version": "==3.0.0"}}, "develop": {"pytest": {"version": "==8.0.0"}}},
+            "Pipfile.lock",
+        )
+        composer = _parse_composer_lock(
+            {"packages": [{"name": "symfony/console", "version": "v7.0.0"}], "packages-dev": []},
+            "composer.lock",
+        )
+        gems = _parse_gemfile_lock(
+            "GEM\n  specs:\n    rack (3.0.0)\n    rails (7.1.0)\n\nPLATFORMS\n",
+            "Gemfile.lock",
+        )
+        gradle = _parse_gradle_lock("org.example:library:1.2.3=compileClasspath,runtimeClasspath\n", "gradle.lockfile")
+        self.assertEqual({item["name"] for item in pipfile}, {"flask", "pytest"})
+        self.assertEqual(composer[0]["ecosystem"], "Packagist")
+        self.assertEqual({item["name"] for item in gems}, {"rack", "rails"})
+        self.assertEqual(gradle[0]["name"], "org.example:library")
+        self.assertEqual(gradle[0]["version"], "1.2.3")
+
     def test_inventory_is_local_by_default(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -73,6 +97,20 @@ class DependencyParserTests(unittest.TestCase):
             self.assertFalse(report["online"])
             self.assertEqual(report["dependency_count"], 1)
             self.assertEqual(report["findings"], [])
+
+    def test_inventory_skips_symlink_lockfiles(self):
+        with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as outside:
+            root = Path(folder)
+            source = Path(outside) / "requirements.txt"
+            source.write_text("requests==2.31.0\\n", encoding="utf-8")
+            link = root / "requirements.txt"
+            try:
+                link.symlink_to(source)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks are unavailable on this platform")
+            report = audit_dependencies(root)
+            self.assertEqual(report["dependency_count"], 0)
+            self.assertTrue(any("symbolic link skipped" in error for error in report["errors"]))
 
 
 class OsvClientTests(unittest.TestCase):

@@ -190,7 +190,7 @@ def _field_map(headers: list[str]) -> dict[str, str]:
     normalised = {_normalise_header(item): item for item in headers}
     result: dict[str, str] = {}
     for canonical, aliases in ALIASES.items():
-        for alias in aliases:
+        for alias in sorted(aliases):
             if alias in normalised:
                 result[canonical] = normalised[alias]
                 break
@@ -280,7 +280,8 @@ def audit_financial_csv(path: str | Path) -> dict[str, Any]:
                 add("LEDGER-012", "medium", index, "Debit and credit both populated", "A single journal line has both debit and credit amounts.", "Confirm the export's accounting convention and enforce one-sided journal lines where required.")
 
     for txid, positions in ids.items():
-        if len(positions) > 1:
+        if len(positions) > 1 and not ({"debit", "credit"} <= set(fields)):
+
             add("LEDGER-013", "high", positions[0], "Duplicate transaction ID", f"Transaction ID occurs on {len(positions)} rows: {positions}.", "Determine whether these are legitimate split entries or duplicate transaction records.")
     for (reference, amount, currency), positions in refs.items():
         if len(positions) > 1:
@@ -419,7 +420,7 @@ def scope_template() -> dict[str, Any]:
                 "type": "payment_flow",
                 "description": "A test environment or locally supplied project.",
                 "interfaces": ["source repository", "sanitized CSV export"],
-                "artifacts": ["sample-transactions.csv"],
+                "artifacts": [],
             }
         ],
     }

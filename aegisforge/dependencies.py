@@ -126,7 +126,7 @@ def _parse_simple_toml_lock(text: str, source: str, ecosystem: str) -> list[dict
             current = {}
             continue
         if current is not None:
-            match = re.match(r'^\\s*(name|version)\\s*=\\s*"([^"\\r\\n]+)"', line)
+            match = re.match(r'^\s*(name|version)\s*=\s*"([^"\r\n]+)"', line)
             if match:
                 current[match.group(1)] = match.group(2)
     if current:

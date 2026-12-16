@@ -271,8 +271,7 @@ function showResult(result) {
 
 async function runScan() {
   if (!state.file || state.controller) return;
-  const worker = new Worker("./scan-worker.mjs", { type: "module" });
-  state.controller = worker;
+  let worker;
   scanButton.disabled = true;
   cancelButton.hidden = false;
   progress.hidden = false;
@@ -280,6 +279,8 @@ async function runScan() {
   byId("removeFile").disabled = true;
   setStatus("Starting the browser Python engine. Your project stays on this device.");
   try {
+    worker = new Worker("./scan-worker.mjs", { type: "module" });
+    state.controller = worker;
     const archive = await state.file.arrayBuffer();
     const result = await new Promise((resolve, reject) => {
       let settled = false;
@@ -310,7 +311,7 @@ async function runScan() {
     if (error.name === "AbortError") setStatus("Scan cancelled. No project files were uploaded or saved.");
     else setStatus(error.message || "The browser scan failed.", "error");
   } finally {
-    worker.terminate();
+    if (worker) worker.terminate();
     if (state.controller === worker) state.controller = null;
     state.cancelScan = null;
     scanButton.disabled = !state.file;

@@ -219,7 +219,7 @@ function renderDependencyAudit(report) {
     findings.append(element("div", "empty-state", message));
   } else {
     for (const finding of advisories) {
-      const card = element("article", "finding-card high");
+      const card = element("article", "finding-card");
       const top = element("div", "finding-top");
       top.append(element("span", "finding-rule", finding.id));
       top.append(element("span", "severity medium", "ADVISORY"));

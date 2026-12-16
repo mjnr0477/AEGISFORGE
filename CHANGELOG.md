@@ -1,3 +1,11 @@
+## 0.5.0 — development branch
+
+- Added an authorization-manifest-driven assessment planner for web, API, banking, payment, crypto, smart-contract, broker, server, network, IoT and robot targets.
+- Added bounded, read-only CSV financial-flow checks for transaction identity, fee bounds, timestamp order, currency consistency and journal balancing.
+- Added offline Solidity source-pattern review for selected access-control, delegatecall, destruction, external-call and arithmetic review leads.
+- Added CLI commands: `scope init`, `scope plan`, `finance-audit` and `contract-audit`.
+- Kept live target interaction, account or wallet changes, trades, money movement, and physical device control out of this release.
+
 # Changelog
 
 ## 0.1.7 — repository bootstrap

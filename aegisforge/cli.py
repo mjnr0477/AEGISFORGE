@@ -6,6 +6,8 @@ from pathlib import Path
 
 from . import __version__
 from .autonomy import create_local_registry, run_audit_mission
+from .assessments import audit_financial_csv, build_assessment_plan, load_scope_manifest, scope_template
+from .contracts import audit_smart_contracts
 from .baselines import compare_with_baseline, create_baseline, load_baseline
 from .models import SEVERITY_ORDER
 from .project_map import build_project_map
@@ -63,7 +65,105 @@ def build_parser() -> argparse.ArgumentParser:
     compare.add_argument("--input", dest="baseline_path", required=True)
     compare.add_argument("--format", choices=("text", "json"), default="text")
 
+    scope = commands.add_parser("scope", help="Create or plan an explicitly authorized multi-system assessment")
+    scope_actions = scope.add_subparsers(dest="scope_action", required=True)
+    scope_init = scope_actions.add_parser("init", help="Write an authorization manifest template")
+    scope_init.add_argument("path", help="Output JSON manifest path")
+    scope_plan = scope_actions.add_parser("plan", help="Generate a target-specific, human-reviewed assessment plan")
+    scope_plan.add_argument("path", help="Approved scope JSON manifest")
+    scope_plan.add_argument("--format", choices=("text", "json"), default="text")
+    scope_plan.add_argument("--output", help="Write the plan to a file")
+
+    finance = commands.add_parser("finance-audit", help="Audit a local transaction or ledger CSV export without changing it")
+    finance.add_argument("target", help="Local CSV export")
+    finance.add_argument("--format", choices=("text", "json"), default="text")
+    finance.add_argument("--output", help="Write the report to a file")
+
+    contract = commands.add_parser("contract-audit", help="Review Solidity source patterns offline; no chain interaction")
+    contract.add_argument("target", help="Solidity file or local project directory")
+    contract.add_argument("--format", choices=("text", "json"), default="text")
+    contract.add_argument("--output", help="Write the report to a file")
+
     return parser
+
+def _run_scope_init(args: argparse.Namespace) -> int:
+    destination = Path(args.path).expanduser()
+    if destination.exists():
+        print(f"AegisForge: refusing to overwrite existing file: {destination}", file=sys.stderr)
+        return 2
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(json.dumps(scope_template(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"Authorization template created: {destination}")
+    print("Review it, set authorization.approved to true only when written permission exists, and list only assets you are authorized to assess.")
+    return 0
+
+def _run_scope_plan(args: argparse.Namespace) -> int:
+    manifest = load_scope_manifest(args.path)
+    plan = build_assessment_plan(manifest)
+    if args.format == "json":
+        report = json.dumps(plan, indent=2, ensure_ascii=False) + "\n"
+    else:
+        lines = [
+            f"AegisForge assessment plan: {plan['scope']}",
+            f"Authorization owner: {plan['authorization']['owner']}",
+            f"Basis: {plan['authorization']['basis']}",
+            f"Assets: {len(plan['assets'])}",
+        ]
+        for asset in plan["assets"]:
+            lines.extend(["", f"{asset['name']} [{asset['type_label']}]"])
+            lines.append("  Interfaces: " + (", ".join(asset["interfaces_declared"]) or "not declared"))
+            lines.append("  Evidence files: " + (", ".join(asset["artifacts_declared"]) or "none supplied"))
+            for test in asset["tests"]:
+                lines.append(f"  [{test['id']}] {test['title']} — {test['hypothesis']} ({test['method']})")
+        lines.extend(["", "OPERATING LIMITS:"] + [f"  - {item}" for item in plan["operating_limits"]])
+        report = "\n".join(lines) + "\n"
+    return _write_report(report, args.output)
+
+def _run_finance_audit(args: argparse.Namespace) -> int:
+    result = audit_financial_csv(args.target)
+    if args.format == "json":
+        report = json.dumps(result, indent=2, ensure_ascii=False) + "\n"
+    else:
+        summary = result["summary"]
+        lines = [
+            f"AegisForge Financial Flow Audit: {result['input']}",
+            f"Rows analyzed: {result['rows_analyzed']}",
+            "Findings: " + ", ".join(f"{key}={value}" for key, value in summary.items()),
+        ]
+        for finding in result["findings"]:
+            row = f"row {finding['row']}" if finding["row"] else "group-level"
+            lines.append(f"[{finding['severity'].upper()}] {finding['code']} {row}: {finding['title']}")
+            lines.append(f"  {finding['detail']}")
+            lines.append(f"  Recommendation: {finding['recommendation']}")
+        lines.extend(["", "LIMITATIONS:"] + [f"  - {item}" for item in result["limitations"]])
+        report = "\n".join(lines) + "\n"
+    status = _write_report(report, args.output)
+    if status:
+        return status
+    return 1 if result["summary"]["critical"] or result["summary"]["high"] else 0
+
+def _run_contract_audit(args: argparse.Namespace) -> int:
+    result = audit_smart_contracts(args.target)
+    if args.format == "json":
+        report = json.dumps(result, indent=2, ensure_ascii=False) + "\n"
+    else:
+        lines = [
+            "AegisForge Smart Contract Source Audit",
+            f"Solidity files analyzed: {result['files_analyzed']}",
+            f"Findings: {len(result['findings'])}",
+        ]
+        for finding in result["findings"]:
+            lines.append(f"[{finding['severity'].upper()}] {finding['code']} {finding['path']}:{finding['line']} — {finding['title']}")
+            lines.append(f"  Evidence: {finding['evidence']}")
+            lines.append(f"  Review: {finding['recommendation']}")
+        if result["errors"]:
+            lines.extend(["", "ERRORS:"] + [f"  {item}" for item in result["errors"]])
+        lines.extend(["", "LIMITATIONS:"] + [f"  - {item}" for item in result["limitations"]])
+        report = "\n".join(lines) + "\n"
+    status = _write_report(report, args.output)
+    if status:
+        return status
+    return 2 if result["errors"] else (1 if any(item["severity"] in {"critical", "high"} for item in result["findings"]) else 0)
 
 def _write_report(report: str, destination: str | None) -> int:
     if not destination:
@@ -236,6 +336,14 @@ def main(argv=None) -> int:
             return 0
         if args.command == "tools":
             return _run_tools(args)
+        if args.command == "scope" and args.scope_action == "init":
+            return _run_scope_init(args)
+        if args.command == "scope" and args.scope_action == "plan":
+            return _run_scope_plan(args)
+        if args.command == "finance-audit":
+            return _run_finance_audit(args)
+        if args.command == "contract-audit":
+            return _run_contract_audit(args)
         if args.command == "mission" and args.mission_action == "audit":
             return _run_mission(args)
         if args.command == "scan":

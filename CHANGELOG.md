@@ -4,6 +4,8 @@
 - Added an explicit `deps-audit --online` option using the public OSV.dev batch API and advisory records; default dependency inventory remains offline.
 - Restricted online disclosure to package ecosystem, package name and resolved version. Source files, lockfile content, secrets and local project paths are not submitted.
 - Added bounded lockfile size/count and dependency-count limits, advisory response validation, and tests for parser behavior, privacy boundaries and failed network lookups.
+- Added dependency reporting to the ZIP browser workbench, with a clearly labeled online opt-in and advisory links.
+- Hardened lockfile collection against symlinks, oversized individual files and excessive directory traversal.
 
 ## 0.5.0 — development branch
 

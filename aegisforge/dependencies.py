@@ -117,7 +117,7 @@ def _parse_simple_toml_lock(text: str, source: str, ecosystem: str) -> list[dict
     """Read name/version pairs from [[package]] lockfile tables without a TOML dependency."""
     found: list[dict[str, Any]] = []
     current: dict[str, str] | None = None
-    for line in text.splitlines() + ["[[end]]"]:
+    for line in text.splitlines():
         if line.strip() == "[[package]]":
             if current:
                 item = _dependency(ecosystem, current.get("name", ""), current.get("version", ""), source)
@@ -126,11 +126,14 @@ def _parse_simple_toml_lock(text: str, source: str, ecosystem: str) -> list[dict
             current = {}
             continue
         if current is not None:
-            match = re.match(r'^\s*(name|version)\s*=\s*"([^"\r\n]+)"', line)
+            match = re.match(r'^\\s*(name|version)\\s*=\\s*"([^"\\r\\n]+)"', line)
             if match:
                 current[match.group(1)] = match.group(2)
+    if current:
+        item = _dependency(ecosystem, current.get("name", ""), current.get("version", ""), source)
+        if item:
+            found.append(item)
     return found
-
 
 def _parse_pipfile_lock(data: dict[str, Any], source: str) -> list[dict[str, Any]]:
     found: list[dict[str, Any]] = []
@@ -170,8 +173,6 @@ def _parse_go_sum(text: str, source: str) -> list[dict[str, Any]]:
         if len(parts) < 2 or parts[1].endswith("/go.mod"):
             continue
         version = parts[1]
-        if version.startswith("v"):
-            version = version[1:]
         dep = _dependency("Go", parts[0], version, source)
         if dep:
             found.append(dep)

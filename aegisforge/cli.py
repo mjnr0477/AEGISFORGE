@@ -176,7 +176,7 @@ def _run_contract_audit(args: argparse.Namespace) -> int:
 def _run_dependency_audit(args: argparse.Namespace) -> int:
     result = audit_dependencies(args.target, online=args.online)
     if args.format == "json":
-        report = json.dumps(result, indent=2, ensure_ascii=False) + "\\n"
+        report = json.dumps(result, indent=2, ensure_ascii=False) + "\n"
     else:
         lines = [
             "AegisForge Dependency Audit",
@@ -197,7 +197,7 @@ def _run_dependency_audit(args: argparse.Namespace) -> int:
         if result["errors"]:
             lines.extend(["", "WARNINGS:"] + [f"  - {item}" for item in result["errors"]])
         lines.extend(["", "LIMITATIONS:"] + [f"  - {item}" for item in result["limitations"]])
-        report = "\\n".join(lines) + "\\n"
+        report = "\n".join(lines) + "\n"
     status = _write_report(report, args.output)
     if status:
         return status

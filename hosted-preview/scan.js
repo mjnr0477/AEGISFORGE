@@ -27,6 +27,10 @@ function humanBytes(value) {
 
 function chooseFile(file) {
   if (!file || state.controller) return;
+  state.file = null;
+  scanButton.disabled = true;
+  byId("fileRow").hidden = true;
+  resultsSection.hidden = true;
   if (!file.name.toLowerCase().endsWith(".zip")) {
     setStatus("Choose a .zip archive. Other file types are not accepted.", "error");
     return;
@@ -44,7 +48,6 @@ function chooseFile(file) {
   byId("fileSize").textContent = humanBytes(file.size);
   byId("fileRow").hidden = false;
   scanButton.disabled = false;
-  resultsSection.hidden = true;
   setStatus("Archive selected. Ready for a browser scan.");
 }
 

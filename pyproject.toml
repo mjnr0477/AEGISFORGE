@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aegisforge"
-version = "0.5.0"
-description = "Scope-bound, evidence-led multi-domain security assessment and financial-flow analysis"
+version = "0.6.0"
+description = "Local-first security, dependency and financial-flow assessment workbench"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"

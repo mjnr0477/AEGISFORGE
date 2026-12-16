@@ -501,5 +501,6 @@ def audit_dependencies(target: str | Path, online: bool = False, timeout: float 
             "Offline mode inventories dependencies but cannot report current known vulnerabilities.",
             "Online mode contacts OSV.dev and sends only package ecosystem, package name and resolved version; no source code, secrets or local file contents are transmitted.",
             "An OSV match is an advisory lead; confirm affected version ranges, reachability and deployment context before changing dependencies.",
+            "Large OSV responses are paginated per dependency with a bounded safety limit; reaching that limit is reported as an incomplete result.",
         ],
     }

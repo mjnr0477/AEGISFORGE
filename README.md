@@ -103,6 +103,8 @@ The project map indexes Python modules, imports, classes, functions, and syntact
 
 The scanner follows common Flask, ASGI and Django request expressions, `input()`, and `sys.argv` through simple local assignments and supported async iteration. It checks whether those values reach the actual code, command, or SQL query-text argument of `eval`/`exec`, shell-enabled subprocess calls, and `execute()`. Findings include the input source line and sink location. Lambda definitions are not treated as executed return values, although sinks inside lambda bodies are inspected. It deliberately does not flag tainted values used only as parameterized SQL values. The analyzer does not track flows across function boundaries, prove sanitizer correctness, or cover every framework and source/sink. Treat results as review candidates, not proof of exploitability.
 
+The source-scan panel also inventories supported dependency lockfiles from the uploaded ZIP. By default this remains an offline inventory. Its **Check dependencies against OSV.dev** checkbox is the explicit opt-in for an online advisory lookup; only package coordinates are transmitted.
+
 ### Local browser assessment tools
 
 Start the browser workbench on the device that contains the files:

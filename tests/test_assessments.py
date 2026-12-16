@@ -129,3 +129,41 @@ class SmartContractAuditTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NewCommandTests(unittest.TestCase):
+    def test_scope_init_and_plan_cli(self):
+        import contextlib
+        import io
+        from aegisforge.cli import main
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "scope.json"
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(["scope", "init", str(path)]), 0)
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+            manifest["authorization"]["approved"] = True
+            manifest["authorization"]["owner"] = "Lab owner"
+            manifest["authorization"]["basis"] = "Written approval for this lab"
+            manifest["assets"] = [{"id": "exchange", "name": "Exchange sandbox", "type": "crypto_exchange", "interfaces": ["read-only ledger export"], "artifacts": []}]
+            path.write_text(json.dumps(manifest), encoding="utf-8")
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(["scope", "plan", str(path)]), 0)
+            self.assertIn("CRY-01", output.getvalue())
+
+    def test_contract_audit_cli(self):
+        import contextlib
+        import io
+        from aegisforge.cli import main
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "Unsafe.sol"
+            path.write_text("contract Unsafe { function kill() external { selfdestruct(payable(msg.sender)); } }", encoding="utf-8")
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                result = main(["contract-audit", str(path)])
+            self.assertEqual(result, 1)
+            self.assertIn("SOL-003", output.getvalue())
+

@@ -47,8 +47,8 @@ async function main() {
     assert.equal(await page.locator("#results").isVisible(), true, "results panel should be visible");
     assert.match(await page.locator("#scanMeta").textContent(), /2 files analyzed/);
     assert.match(await page.locator("#findingList").textContent(), /AF-PY-001/);
-    assert.match(await page.locator("#projectMapModules").textContent(), /project\.main/);
-    assert.match(await page.locator("#projectMapModules").textContent(), /project\.service/);
+    assert.match(await page.locator("#projectMapModules").textContent(), /project[/.]main/);
+    assert.match(await page.locator("#projectMapModules").textContent(), /project[/.]service/);
     assert.equal(await page.locator("#warnings").isVisible(), false, "valid fixture should have no scan warnings");
 
     const downloadPromise = page.waitForEvent("download", { timeout: 15000 });

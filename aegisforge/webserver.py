@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 from .scanner import EXCLUDED, MAX_ENTRIES, MAX_FILE_BYTES, MAX_FILES, MAX_TOTAL_BYTES, scan_directory, should_scan
 from .project_map import build_project_map
-from .assessments import audit_financial_csv, build_assessment_plan, load_scope_manifest
+from .assessments import MAX_FINANCIAL_CSV_BYTES, audit_financial_csv, build_assessment_plan, load_scope_manifest
 from .contracts import audit_smart_contracts
 from .models import Finding, SEVERITY_ORDER
 
@@ -272,7 +272,7 @@ class AegisForgeRequestHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/finance-audit":
-            body = self._read_body(("text/csv", "application/csv"), 20 * 1024 * 1024)
+            body = self._read_body(("text/csv", "application/csv"), MAX_FINANCIAL_CSV_BYTES)
             if body is None:
                 return
             with tempfile.TemporaryDirectory(prefix="aegisforge-finance-") as temporary:

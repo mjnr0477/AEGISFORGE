@@ -210,7 +210,6 @@ class AegisForgeCloudHandler(BaseHTTPRequestHandler):
             self._send_json(413, {"error": "Archive exceeds the hosted 8 MB upload limit."})
             return
         if not self.server.scan_gate.acquire(blocking=False):
-            self.send_header("Retry-After", "10")
             self._send_json(429, {"error": "Another scan is currently running. Please retry shortly."})
             return
         try:

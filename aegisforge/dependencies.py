@@ -25,6 +25,8 @@ MAX_WALK_DIRECTORIES = 25_000
 MAX_DEPENDENCIES = 5000
 BATCH_SIZE = 1000
 MAX_ADVISORY_DETAILS = 150
+MAX_QUERY_PAGES = 10
+MAX_VULNERABILITY_FINDINGS = 20_000
 EXCLUDED_DIRS = {
     ".git", ".hg", ".svn", ".venv", "venv", "env", "node_modules",
     "__pycache__", "dist", "build", ".next", ".aegisforge",
@@ -367,67 +369,115 @@ def _get_advisory(vulnerability_id: str, timeout: float) -> dict[str, Any]:
 
 
 def query_osv(dependencies: list[dict[str, Any]], timeout: float = 12.0) -> tuple[list[dict[str, Any]], list[str]]:
-    """Query OSV.dev with package coordinates only; response order follows request order."""
+    """Query OSV.dev with package coordinates only and follow bounded per-query pages."""
     findings: list[dict[str, Any]] = []
     errors: list[str] = []
     advisory_cache: dict[str, dict[str, Any]] = {}
+
     for offset in range(0, len(dependencies), BATCH_SIZE):
         batch = dependencies[offset:offset + BATCH_SIZE]
-        queries = [
-            {"package": {"name": item["name"], "ecosystem": item["ecosystem"]}, "version": item["version"]}
-            for item in batch
-        ]
-        try:
-            response = _post_json(OSV_BATCH_URL, {"queries": queries}, timeout)
-        except (OSError, urllib.error.URLError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
-            errors.append(f"OSV query failed: {exc}")
-            continue
-        results = response.get("results")
-        if not isinstance(results, list) or len(results) != len(batch):
-            errors.append("OSV returned a result count that did not match the submitted dependency batch")
-            continue
+        pending = [(item, None) for item in batch]
+        seen_for_dependency: dict[int, set[str]] = {
+            index: set() for index in range(len(batch))
+        }
 
-        for dependency, result in zip(batch, results):
-            if not isinstance(result, dict):
-                errors.append(f"OSV returned an invalid result for {dependency['name']} {dependency['version']}")
-                continue
-            vulnerabilities = result.get("vulns", [])
-            if not isinstance(vulnerabilities, list):
-                continue
-            for vulnerability in vulnerabilities:
-                if not isinstance(vulnerability, dict):
-                    continue
-                vuln_id = vulnerability.get("id")
-                if not isinstance(vuln_id, str):
-                    continue
-                record = advisory_cache.get(vuln_id)
-                if record is None and len(advisory_cache) < MAX_ADVISORY_DETAILS:
-                    try:
-                        record = _get_advisory(vuln_id, timeout)
-                    except (OSError, urllib.error.URLError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
-                        errors.append(f"Could not load advisory {vuln_id}: {exc}")
-                        record = {"id": vuln_id, "summary": "", "details": ""}
-                    advisory_cache[vuln_id] = record
-                if record is None:
-                    record = {"id": vuln_id, "summary": "", "details": ""}
-                severity = record.get("severity", [])
-                cvss = [entry.get("score") for entry in severity if isinstance(entry, dict) and isinstance(entry.get("score"), str)] if isinstance(severity, list) else []
-                references = record.get("references", [])
-                urls = [entry.get("url") for entry in references if isinstance(entry, dict) and isinstance(entry.get("url"), str)] if isinstance(references, list) else []
-                findings.append({
-                    "ecosystem": dependency["ecosystem"],
-                    "package": dependency["name"],
+        for page_number in range(1, MAX_QUERY_PAGES + 1):
+            if not pending:
+                break
+            queries = []
+            for dependency, page_token in pending:
+                query = {
+                    "package": {"name": dependency["name"], "ecosystem": dependency["ecosystem"]},
                     "version": dependency["version"],
-                    "sources": dependency.get("sources", [dependency.get("source", "")]),
-                    "id": vuln_id,
-                    "summary": str(record.get("summary", ""))[:500],
-                    "modified": str(vulnerability.get("modified", "")),
-                    "severity_vectors": cvss[:3],
-                    "references": urls[:4],
-                    "url": f"https://osv.dev/vulnerability/{urllib.parse.quote(vuln_id, safe='')}",
-                })
-    return findings, errors
+                }
+                if page_token is not None:
+                    query["page_token"] = page_token
+                queries.append(query)
 
+            try:
+                response = _post_json(OSV_BATCH_URL, {"queries": queries}, timeout)
+            except (OSError, urllib.error.URLError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
+                errors.append(f"OSV query failed: {exc}")
+                break
+
+            results = response.get("results")
+            if not isinstance(results, list) or len(results) != len(pending):
+                errors.append("OSV returned a result count that did not match the submitted dependency batch")
+                break
+
+            next_pending = []
+            for (dependency, _), result in zip(pending, results):
+                if not isinstance(result, dict):
+                    errors.append(f"OSV returned an invalid result for {dependency['name']} {dependency['version']}")
+                    continue
+
+                vulnerabilities = result.get("vulns", [])
+                if not isinstance(vulnerabilities, list):
+                    errors.append(f"OSV returned an invalid vulnerability list for {dependency['name']} {dependency['version']}")
+                    vulnerabilities = []
+
+                dependency_index = batch.index(dependency)
+                seen_ids = seen_for_dependency[dependency_index]
+                for vulnerability in vulnerabilities:
+                    if not isinstance(vulnerability, dict):
+                        continue
+                    vuln_id = vulnerability.get("id")
+                    if not isinstance(vuln_id, str) or not vuln_id or vuln_id in seen_ids:
+                        continue
+                    seen_ids.add(vuln_id)
+
+                    record = advisory_cache.get(vuln_id)
+                    if record is None and vuln_id not in advisory_cache and len(advisory_cache) < MAX_ADVISORY_DETAILS:
+                        try:
+                            record = _get_advisory(vuln_id, timeout)
+                        except (OSError, urllib.error.URLError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
+                            errors.append(f"Could not load advisory {vuln_id}: {exc}")
+                            record = {"id": vuln_id, "summary": "", "details": ""}
+                        advisory_cache[vuln_id] = record
+
+                    if record is None:
+                        record = {"id": vuln_id, "summary": "", "details": ""}
+                    severity = record.get("severity", [])
+                    cvss = [
+                        entry.get("score") for entry in severity
+                        if isinstance(entry, dict) and isinstance(entry.get("score"), str)
+                    ] if isinstance(severity, list) else []
+                    references = record.get("references", [])
+                    urls = [
+                        entry.get("url") for entry in references
+                        if isinstance(entry, dict) and isinstance(entry.get("url"), str)
+                    ] if isinstance(references, list) else []
+
+                    findings.append({
+                        "ecosystem": dependency["ecosystem"],
+                        "package": dependency["name"],
+                        "version": dependency["version"],
+                        "sources": dependency.get("sources", [dependency.get("source", "")]),
+                        "id": vuln_id,
+                        "summary": str(record.get("summary", ""))[:500],
+                        "modified": str(vulnerability.get("modified", "")),
+                        "severity_vectors": cvss[:3],
+                        "references": urls[:4],
+                        "url": f"https://osv.dev/vulnerability/{urllib.parse.quote(vuln_id, safe='')}",
+                    })
+                    if len(findings) >= MAX_VULNERABILITY_FINDINGS:
+                        errors.append(f"vulnerability finding limit reached ({MAX_VULNERABILITY_FINDINGS})")
+                        return findings, errors
+
+                token = result.get("next_page_token")
+                if token is not None:
+                    if not isinstance(token, str) or not token or len(token) > 2048 or any(ch in token for ch in "\\r\\n\\x00"):
+                        errors.append(f"OSV returned an invalid pagination token for {dependency['name']} {dependency['version']}")
+                    else:
+                        next_pending.append((dependency, token))
+
+            pending = next_pending
+            if pending and page_number == MAX_QUERY_PAGES:
+                errors.append(
+                    f"OSV pagination stopped at the safety limit of {MAX_QUERY_PAGES} pages; results may be incomplete"
+                )
+
+    return findings, errors
 
 def audit_dependencies(target: str | Path, online: bool = False, timeout: float = 12.0) -> dict[str, Any]:
     inventory = collect_dependencies(target)

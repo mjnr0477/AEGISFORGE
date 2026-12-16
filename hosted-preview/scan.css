@@ -188,3 +188,51 @@ h2 { margin: 7px 0 0; font-size: 22px; letter-spacing: -.035em; }
 }
 
 .runtime-note { margin: -14px 0 24px; color: #9eaaa6; font-size: 11px; line-height: 1.55; }
+
+
+.tool-tabs { display:flex; gap:7px; flex-wrap:wrap; margin:0 0 17px; }
+.tool-tab { min-height:39px; padding:0 13px; border:1px solid var(--line); border-radius:5px; background:transparent; color:var(--muted); font-size:11px; font-weight:650; }
+.tool-tab:hover,.tool-tab.active { border-color:var(--accent); color:var(--text); background:#e5a43b12; }
+.dependency-opt-in { display:flex; gap:10px; align-items:flex-start; margin:15px 0 3px; padding:12px; border:1px solid var(--line); border-radius:6px; background:#141a1d; cursor:pointer; }
+.dependency-opt-in input { flex:0 0 auto; width:16px; height:16px; margin:1px 0 0; accent-color:var(--accent); }
+.dependency-opt-in strong { display:block; font-size:11px; }
+.dependency-opt-in small { display:block; margin-top:4px; color:var(--muted); font-size:10px; line-height:1.55; }
+.dependency-audit-panel { margin:23px 0; }
+.dependency-advisory-link { display:inline-block; margin-top:10px; color:var(--accent); font:10px var(--mono); text-decoration:underline; text-underline-offset:3px; }
+.tool-panel { margin:0 0 28px; border:1px solid var(--line); background:var(--surface); padding:24px; }
+.tool-panel-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:15px; margin-bottom:18px; }
+.tool-panel-heading h2 { font-size:21px; }
+.tool-panel-heading p { color:#b6c0bc; font-size:12px; line-height:1.6; max-width:700px; margin:8px 0 0; }
+.tool-input-row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:14px; }
+.file-picker { display:inline-flex; min-height:41px; align-items:center; padding:0 13px; border:1px solid var(--line); border-radius:5px; background:#141a1d; color:var(--text); cursor:pointer; font-size:11px; font-weight:650; }
+.file-picker:hover { border-color:var(--accent); }
+.selected-file,.field-hint { color:var(--muted); font:10px var(--mono); overflow-wrap:anywhere; }
+.tool-status { margin:14px 0 0; color:var(--muted); font:10px/1.6 var(--mono); }
+.tool-status.error { color:#ff9184; }
+.tool-status.success { color:var(--success); }
+.tool-result-heading { display:flex; align-items:end; justify-content:space-between; gap:15px; margin:26px 0 12px; }
+.tool-result-heading h3 { font-size:18px; margin:6px 0; }
+.scope-editor { width:100%; margin-top:8px; padding:13px; resize:vertical; border:1px solid var(--line); border-radius:5px; background:#101618; color:#d8e2dd; font:11px/1.6 var(--mono); tab-size:2; }
+.scope-editor:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.field-label { display:block; margin-top:18px; color:#c2ccc7; font:10px var(--mono); letter-spacing:.06em; text-transform:uppercase; }
+.limit-copy { margin:15px 0 0; color:#a7b2ad; font-size:10px; line-height:1.7; border-top:1px solid var(--line); padding-top:12px; }
+.scope-assets { display:grid; gap:12px; margin-top:14px; }
+.scope-asset-card { border:1px solid var(--line); border-radius:6px; background:#131a1d; padding:15px; }
+.scope-asset-heading h3 { margin:5px 0 7px; font-size:15px; }
+.scope-focus { margin:6px 0; color:#aebbb5; font-size:10px; line-height:1.5; }
+.scope-test-list { display:grid; gap:7px; margin-top:13px; }
+.scope-test { border-top:1px solid #2d383b; padding:9px 0 2px; }
+.scope-test strong { display:block; color:#e0e7e3; font-size:11px; }
+.scope-test p { margin:5px 0; color:#b2beb8; font-size:10px; line-height:1.6; }
+.scope-method { color:var(--accent); font:9px var(--mono); text-transform:uppercase; letter-spacing:.04em; }
+button:disabled { cursor:not-allowed; opacity:.52; }
+@media (max-width:760px) {
+  .tool-panel { padding:16px; }
+  .tool-panel-heading { flex-direction:column; gap:8px; }
+  .tool-panel-heading h2 { font-size:19px; }
+  .tool-result-heading { align-items:flex-start; }
+  .tool-input-row > .button { width:100%; }
+  .dependency-audit-panel .project-map-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .tool-tabs { display:grid; grid-template-columns:1fr 1fr; }
+  .tool-tab:first-child { grid-column:1/-1; }
+}

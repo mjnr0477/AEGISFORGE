@@ -18,6 +18,11 @@ def main() -> None:
             "    return run(value)\n",
         )
         archive.writestr("project/service.py", "def run(value):\n    return value\n")
+        archive.writestr("requirements.txt", "requests==2.31.0\n")
+        archive.writestr(
+            "contracts/Vault.sol",
+            "contract Vault { function destroy() external { selfdestruct(payable(msg.sender)); } }",
+        )
         archive.writestr(
             "README.md",
             "# Browser scanner smoke fixture\n"

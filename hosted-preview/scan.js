@@ -1,7 +1,7 @@
 "use strict";
 
 const MAX_ARCHIVE_BYTES = 8 * 1024 * 1024;
-const state = { file: null, result: null, filter: "all", controller: null, cancelScan: null };
+const state = { file: null, result: null, filter: "all", controller: null, cancelScan: null, financeFile: null, financeResult: null, scopeResult: null };
 
 const byId = (id) => document.getElementById(id);
 const fileInput = byId("fileInput");
@@ -213,6 +213,204 @@ function renderProjectMap(projectMap) {
   }
 }
 
+
+async function osvRequest(url, options = {}) {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 18000);
+  try {
+    const response = await fetch(url, {
+      ...options,
+      mode: "cors",
+      credentials: "omit",
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error("OSV returned HTTP " + response.status);
+    return await response.json();
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+async function queryOsvDependencies(dependencies) {
+  const findings = [];
+  const errors = [];
+  const advisoryCache = new Map();
+  const batchSize = 1000;
+  const maxPages = 10;
+  const maxDetails = 150;
+  const maxFindings = 20000;
+
+  for (let offset = 0; offset < dependencies.length; offset += batchSize) {
+    const batch = dependencies.slice(offset, offset + batchSize);
+    let pending = batch.map((dependency, index) => ({ dependency, index, token: null, seen: new Set() }));
+    for (let page = 1; page <= maxPages && pending.length; page += 1) {
+      const queries = pending.map(item => {
+        const query = {
+          package: { name: item.dependency.name, ecosystem: item.dependency.ecosystem },
+          version: item.dependency.version,
+        };
+        if (item.token) query.page_token = item.token;
+        return query;
+      });
+      const response = await osvRequest("https://api.osv.dev/v1/querybatch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify({ queries }),
+      });
+      const results = response && response.results;
+      if (!Array.isArray(results) || results.length !== pending.length) {
+        errors.push("OSV returned a result count that did not match the submitted package batch.");
+        break;
+      }
+      const nextPending = [];
+      for (let index = 0; index < pending.length; index += 1) {
+        const item = pending[index];
+        const result = results[index];
+        if (!result || typeof result !== "object") {
+          errors.push("OSV returned an invalid result for " + item.dependency.name + "@" + item.dependency.version);
+          continue;
+        }
+        const vulns = Array.isArray(result.vulns) ? result.vulns : [];
+        for (const vuln of vulns) {
+          const id = vuln && vuln.id;
+          if (typeof id !== "string" || !/^[A-Za-z0-9._-]{1,120}$/.test(id) || item.seen.has(id)) continue;
+          item.seen.add(id);
+          let record = advisoryCache.get(id);
+          if (!record && !advisoryCache.has(id) && advisoryCache.size < maxDetails) {
+            try {
+              record = await osvRequest("https://api.osv.dev/v1/vulns/" + encodeURIComponent(id), {
+                headers: { "Accept": "application/json" },
+              });
+              advisoryCache.set(id, record);
+            } catch (error) {
+              advisoryCache.set(id, null);
+              errors.push("Could not load advisory " + id + ": " + (error.message || String(error)));
+            }
+          }
+          if (!record) record = {};
+          if (record.withdrawn) continue;
+          const severity = Array.isArray(record.severity)
+            ? record.severity.filter(item => item && typeof item.score === "string").map(item => item.score).slice(0, 3)
+            : [];
+          const references = Array.isArray(record.references)
+            ? record.references.filter(item => item && typeof item.url === "string").map(item => item.url).slice(0, 4)
+            : [];
+          findings.push({
+            ecosystem: item.dependency.ecosystem,
+            package: item.dependency.name,
+            version: item.dependency.version,
+            sources: item.dependency.sources || [item.dependency.source || ""],
+            id,
+            summary: typeof record.summary === "string" ? record.summary.slice(0, 500) : "",
+            modified: typeof vuln.modified === "string" ? vuln.modified : "",
+            severity_vectors: severity,
+            references,
+            url: "https://osv.dev/vulnerability/" + encodeURIComponent(id),
+          });
+          if (findings.length >= maxFindings) {
+            errors.push("OSV finding limit reached (" + maxFindings + "). Results may be incomplete.");
+            return { findings, errors };
+          }
+        }
+        if (result.next_page_token) {
+          if (typeof result.next_page_token !== "string" || result.next_page_token.length > 2048 || /[\\r\\n\\0]/.test(result.next_page_token)) {
+            errors.push("OSV returned an invalid pagination token for " + item.dependency.name + ".");
+          } else {
+            nextPending.push({ ...item, token: result.next_page_token });
+          }
+        }
+      }
+      pending = nextPending;
+      if (pending.length && page === maxPages) {
+        errors.push("OSV pagination stopped at the " + maxPages + "-page safety limit; results may be incomplete.");
+      }
+    }
+  }
+  return { findings, errors };
+}
+
+function renderDependencyAudit(report) {
+  const stats = byId("dependencyStats");
+  const findings = byId("dependencyFindings");
+  const packages = byId("dependencyPackages");
+  stats.replaceChildren();
+  findings.replaceChildren();
+  packages.replaceChildren();
+  if (!report) {
+    byId("dependencyMeta").textContent = "Dependency inventory unavailable.";
+    byId("dependencyMode").textContent = "UNAVAILABLE";
+    return;
+  }
+  byId("dependencyMode").textContent = report.online ? "OSV ONLINE" : "OFFLINE";
+  const modeCopy = report.online
+    ? (report.lookup_status === "failed" ? "OSV lookup failed" : report.lookup_status === "incomplete" ? "OSV lookup incomplete" : "OSV lookup completed")
+    : "no network lookup was made";
+  byId("dependencyMeta").textContent =
+    (report.lockfiles_read || 0) + " lockfile(s) read · " +
+    (report.dependency_count || 0) + " resolved package version(s) · " + modeCopy;
+  for (const [label, value] of [
+    ["Lockfiles", report.lockfiles_read || 0],
+    ["Packages", report.dependency_count || 0],
+    ["Advisories", (report.findings || []).length],
+    ["Warnings", (report.errors || []).length],
+  ]) {
+    const tile = element("div", "project-map-stat");
+    tile.append(element("span", "project-map-count", value));
+    tile.append(element("span", "project-map-label", label));
+    stats.append(tile);
+  }
+  const advisories = report.findings || [];
+  if (!advisories.length) {
+    let message = report.online
+      ? "No OSV advisory matches were returned. Review warnings before interpreting this result."
+      : "Offline inventory only. Enable the optional OSV.dev lookup before scanning to check known vulnerability advisories.";
+    if (report.lookup_status === "failed" || report.lookup_status === "incomplete") {
+      message = "The online lookup did not complete. Treat vulnerability status as unknown, not clean.";
+    }
+    findings.append(element("div", "empty-state", message));
+  } else {
+    for (const item of advisories) {
+      const card = element("article", "finding-card");
+      const top = element("div", "finding-top");
+      top.append(element("span", "finding-rule", item.id));
+      top.append(element("span", "severity", "ADVISORY"));
+      card.append(top);
+      card.append(element("h3", "", item.ecosystem + " · " + item.package + "@" + item.version));
+      card.append(element("p", "finding-message", item.summary || "OSV advisory matched this resolved package version. Review the advisory record."));
+      if ((item.severity_vectors || []).length) {
+        card.append(element("div", "finding-location", "CVSS: " + item.severity_vectors.join(" · ")));
+      }
+      const link = element("a", "dependency-advisory-link", "Open advisory ↗");
+      link.href = item.url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      card.append(link);
+      card.append(element("div", "finding-location", "Lockfile: " + (item.sources || []).join(", ")));
+      findings.append(card);
+    }
+  }
+  if ((report.errors || []).length) {
+    packages.append(element("div", "project-map-warning", report.errors.join(" · ")));
+  }
+  const dependencies = report.dependencies || [];
+  packages.append(element("div", "project-map-list-heading", "RESOLVED DEPENDENCY INVENTORY"));
+  if (!dependencies.length) {
+    packages.append(element("div", "empty-state", "No supported resolved lockfile versions were found."));
+    return;
+  }
+  for (const item of dependencies.slice(0, 40)) {
+    const row = element("div", "project-module");
+    row.append(element("strong", "project-module-name", item.ecosystem + " · " + item.name));
+    row.append(element("span", "project-module-counts", item.version));
+    packages.append(row);
+  }
+  if (dependencies.length > 40) {
+    packages.append(element("div", "project-map-more",
+      "Showing 40 of " + dependencies.length + " packages. Export JSON for the complete inventory."));
+  }
+}
+
 function renderFinding(finding) {
   const card = element("article", "finding-card " + finding.severity);
   const top = element("div", "finding-top");
@@ -261,6 +459,7 @@ function showResult(result) {
   byId("scanMeta").textContent = (result.scanned_files || 0) + " files analyzed · " + (result.skipped_files || 0) + " skipped";
   renderSummary(result);
   renderProjectMap(result.project_map);
+  renderDependencyAudit(result.dependency_audit);
   renderFindings();
   renderWarnings(result.errors || []);
   for (const button of byId("filters").querySelectorAll("button")) {
@@ -272,57 +471,110 @@ function showResult(result) {
   resultsSection.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
 }
 
+
+function runPythonJob(payload, transfer = [], onStatus = () => {}) {
+  return new Promise((resolve, reject) => {
+    let worker;
+    let settled = false;
+    try {
+      worker = new Worker("./scan-worker.mjs", { type: "module" });
+    } catch (error) {
+      reject(error);
+      return;
+    }
+    state.controller = worker;
+
+    const finish = () => {
+      if (state.controller === worker) state.controller = null;
+      if (state.cancelScan === cancel) state.cancelScan = null;
+      worker.terminate();
+    };
+    const cancel = () => {
+      if (settled) return;
+      settled = true;
+      finish();
+      reject(new DOMException("Task cancelled.", "AbortError"));
+    };
+    state.cancelScan = cancel;
+
+    worker.onmessage = (event) => {
+      const data = event.data || {};
+      if (data.status) {
+        onStatus(data.status);
+        return;
+      }
+      if (settled) return;
+      settled = true;
+      finish();
+      if (data.error) reject(new Error(data.error));
+      else resolve(data.result);
+    };
+    worker.onerror = (event) => {
+      if (settled) return;
+      settled = true;
+      finish();
+      reject(new Error(event.message || "Browser Python worker failed."));
+    };
+
+    try {
+      worker.postMessage(payload, transfer);
+    } catch (error) {
+      if (!settled) {
+        settled = true;
+        finish();
+        reject(error);
+      }
+    }
+  });
+}
+
 async function runScan() {
   if (!state.file || state.controller) return;
-  let worker;
   scanButton.disabled = true;
   cancelButton.hidden = false;
   progress.hidden = false;
   dropZone.setAttribute("aria-disabled", "true");
   byId("removeFile").disabled = true;
-  setStatus("Starting the browser Python engine. Your project stays on this device.");
+  setStatus("Starting the browser Python engine. Your project ZIP stays on this device.");
   try {
-    worker = new Worker("./scan-worker.mjs", { type: "module" });
-    state.controller = worker;
-    const result = await new Promise((resolve, reject) => {
-      let settled = false;
-      state.cancelScan = () => {
-        if (!settled) {
-          settled = true;
-          reject(new DOMException("Scan cancelled.", "AbortError"));
-        }
-      };
-      worker.onmessage = (event) => {
-        const data = event.data || {};
-        if (data.status) { setStatus(data.status); return; }
-        if (settled) return;
-        settled = true;
-        if (data.error) reject(new Error(data.error));
-        else resolve(data.result);
-      };
-      worker.onerror = (event) => {
-        if (settled) return;
-        settled = true;
-        reject(new Error(event.message || "Browser scan worker failed."));
-      };
-      (async () => {
-        const archive = await state.file.arrayBuffer();
-        if (!settled) worker.postMessage({ type: "scan", archive }, [archive]);
-      })().catch((error) => {
-        if (!settled) {
-          settled = true;
-          reject(error);
-        }
-      });
-    });
+    const archive = await state.file.arrayBuffer();
+    const result = await runPythonJob({ type: "scan", archive }, [archive], setStatus);
+    if (byId("dependencyOnline").checked && result.dependency_audit) {
+      setStatus("Checking package coordinates against OSV.dev. No source code or ZIP content is sent.");
+      result.dependency_audit.online = true;
+      result.dependency_audit.database = "OSV.dev";
+      try {
+        const osv = await queryOsvDependencies(result.dependency_audit.dependencies || []);
+        result.dependency_audit.findings = osv.findings;
+        result.dependency_audit.errors = [
+          ...(result.dependency_audit.errors || []),
+          ...osv.errors,
+        ];
+        result.dependency_audit.lookup_status = osv.errors.length ? "incomplete" : "complete";
+      } catch (error) {
+        result.dependency_audit.lookup_status = "failed";
+        result.dependency_audit.errors = [
+          ...(result.dependency_audit.errors || []),
+          "OSV lookup failed; vulnerability status is unknown: " + (error.message || String(error)),
+        ];
+      }
+    }
     showResult(result);
-    setStatus("Scan complete. Source stayed in this browser. Review each finding and validate it in context.", "success");
+    if (result.dependency_audit?.lookup_status === "failed") {
+      setStatus("Source scan complete; OSV lookup failed. Review the dependency warning.", "error");
+    } else if (result.dependency_audit?.lookup_status === "incomplete") {
+      setStatus("Source scan complete; OSV lookup incomplete. Review the dependency warnings.", "error");
+    } else {
+      setStatus("Scan complete. Your project archive stayed in this browser. Review findings in context.", "success");
+    }
   } catch (error) {
     if (error.name === "AbortError") setStatus("Scan cancelled. No project files were uploaded or saved.");
     else setStatus(error.message || "The browser scan failed.", "error");
   } finally {
-    if (worker) worker.terminate();
-    if (state.controller === worker) state.controller = null;
+    if (state.controller) {
+      state.controller.terminate();
+      state.controller = null;
+    }
     state.cancelScan = null;
     scanButton.disabled = !state.file;
     cancelButton.hidden = true;
@@ -333,12 +585,7 @@ async function runScan() {
 }
 
 function cancelScan() {
-  if (state.controller) {
-    const worker = state.controller;
-    state.controller = null;
-    worker.terminate();
-    if (state.cancelScan) state.cancelScan();
-  }
+  if (state.cancelScan) state.cancelScan();
 }
 
 function exportReport() {
@@ -387,4 +634,176 @@ byId("filters").addEventListener("click", (event) => {
     item.setAttribute("aria-pressed", active ? "true" : "false");
   }
   renderFindings();
+});
+
+
+const financeInput = byId("financeFile");
+const financeButton = byId("financeRunButton");
+const scopeEditor = byId("scopeManifest");
+const scopeButton = byId("scopePlanButton");
+const defaultScopeManifest = scopeEditor.value;
+
+function toolStatus(id, message, tone = "") {
+  const node = byId(id);
+  node.textContent = message;
+  node.className = "tool-status" + (tone ? " " + tone : "");
+}
+
+function downloadJson(payload, filename) {
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function selectTool(name) {
+  byId("tool-software").hidden = name !== "software";
+  byId("tool-finance").hidden = name !== "finance";
+  byId("tool-scope").hidden = name !== "scope";
+  byId("results").hidden = name !== "software" || !state.result;
+  for (const button of document.querySelectorAll(".tool-tab")) {
+    const active = button.dataset.tool === name;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", active ? "true" : "false");
+  }
+}
+for (const button of document.querySelectorAll(".tool-tab")) {
+  button.addEventListener("click", () => selectTool(button.dataset.tool));
+}
+
+financeInput.addEventListener("change", () => {
+  const file = financeInput.files && financeInput.files[0];
+  state.financeFile = file || null;
+  byId("financeFileName").textContent = file ? file.name + " · " + humanBytes(file.size) : "No file selected";
+  financeButton.disabled = !file;
+  byId("financeResults").hidden = true;
+  toolStatus("financeStatus", file ? "CSV selected. Ready for a read-only browser audit." : "Select a CSV export to begin.");
+});
+
+function renderFinanceResult(result) {
+  const summary = byId("financeSummary");
+  const findings = byId("financeFindings");
+  summary.replaceChildren();
+  findings.replaceChildren();
+  for (const severity of ["critical", "high", "medium", "low", "info"]) {
+    const tile = element("div", "summary-cell " + severity);
+    tile.append(element("span", "summary-count", result.summary[severity] || 0));
+    tile.append(element("span", "summary-label", severity));
+    summary.append(tile);
+  }
+  byId("financeMeta").textContent = result.rows_analyzed + " rows inspected · " +
+    Object.keys(result.columns_recognized || {}).length + " field types recognized";
+  if (!result.findings.length) {
+    findings.append(element("div", "empty-state", "No anomalies matched these checks. This is not proof that the financial data is correct."));
+  } else {
+    for (const item of result.findings) {
+      const card = element("article", "finding-card " + item.severity);
+      const top = element("div", "finding-top");
+      top.append(element("span", "finding-rule", item.code));
+      top.append(element("span", "severity " + item.severity, item.severity));
+      card.append(top);
+      card.append(element("h3", "", item.title));
+      card.append(element("div", "finding-location", item.row ? "CSV row " + item.row : "Journal-level finding"));
+      card.append(element("p", "finding-message", item.detail));
+      const recommendation = element("div", "remediation");
+      recommendation.append(element("strong", "", "REVIEW"));
+      recommendation.append(document.createTextNode(" " + item.recommendation));
+      card.append(recommendation);
+      findings.append(card);
+    }
+  }
+  byId("financeResults").hidden = false;
+}
+
+async function runFinanceAudit() {
+  const file = state.financeFile;
+  if (!file || state.controller) return;
+  if (file.size === 0 || file.size > 20 * 1024 * 1024) {
+    toolStatus("financeStatus", "Choose a non-empty CSV no larger than 20 MB.", "error");
+    return;
+  }
+  financeButton.disabled = true;
+  toolStatus("financeStatus", "Starting the browser Python engine. The CSV is not uploaded.");
+  try {
+    const csv = await file.arrayBuffer();
+    const report = await runPythonJob({ type: "finance", csv }, [csv],
+      message => toolStatus("financeStatus", message));
+    state.financeResult = report;
+    renderFinanceResult(report);
+    toolStatus("financeStatus", "Financial audit completed in this browser. Review every anomaly against original records.", "success");
+  } catch (error) {
+    toolStatus("financeStatus", error.message || "Financial audit failed.", "error");
+  } finally {
+    financeButton.disabled = !state.financeFile;
+  }
+}
+financeButton.addEventListener("click", runFinanceAudit);
+byId("financeExportButton").addEventListener("click", () => {
+  if (state.financeResult) downloadJson(state.financeResult, "aegisforge-financial-audit.json");
+});
+
+function renderAssessmentPlan(plan) {
+  const container = byId("scopeAssets");
+  container.replaceChildren();
+  byId("scopeResultTitle").textContent = plan.scope || "Assessment plan";
+  byId("scopeMeta").textContent = plan.assets.length + " declared asset(s) · owner: " +
+    plan.authorization.owner + " · basis: " + plan.authorization.basis;
+  for (const asset of plan.assets) {
+    const card = element("article", "scope-asset-card");
+    const heading = element("div", "scope-asset-heading");
+    heading.append(element("div", "eyebrow", asset.type_label));
+    heading.append(element("h3", "", asset.name));
+    card.append(heading);
+    card.append(element("p", "scope-focus", "Focus: " + asset.focus_areas.join(" · ")));
+    card.append(element("p", "scope-focus", "Declared interfaces: " + (asset.interfaces_declared.join(", ") || "none")));
+    const list = element("div", "scope-test-list");
+    for (const test of asset.tests) {
+      const row = element("div", "scope-test");
+      row.append(element("strong", "", test.id + " · " + test.title));
+      row.append(element("p", "", test.hypothesis));
+      row.append(element("span", "scope-method", test.method.replaceAll("_", " ") + " · human approval required"));
+      list.append(row);
+    }
+    card.append(list);
+    container.append(card);
+  }
+  byId("scopeResults").hidden = false;
+}
+
+async function runAssessmentPlan() {
+  let manifest;
+  try {
+    manifest = JSON.parse(scopeEditor.value);
+  } catch (error) {
+    toolStatus("scopeStatus", "The manifest is not valid JSON: " + error.message, "error");
+    return;
+  }
+  scopeButton.disabled = true;
+  toolStatus("scopeStatus", "Starting the browser Python engine and validating the authorization boundary.");
+  try {
+    const plan = await runPythonJob({ type: "scope", manifest: JSON.stringify(manifest) },
+      [], message => toolStatus("scopeStatus", message));
+    state.scopeResult = plan;
+    renderAssessmentPlan(plan);
+    toolStatus("scopeStatus", "Plan generated. No target was contacted and no test was executed.", "success");
+  } catch (error) {
+    toolStatus("scopeStatus", error.message || "Assessment plan could not be generated.", "error");
+  } finally {
+    scopeButton.disabled = false;
+  }
+}
+scopeButton.addEventListener("click", runAssessmentPlan);
+byId("scopeResetButton").addEventListener("click", () => {
+  scopeEditor.value = defaultScopeManifest;
+  state.scopeResult = null;
+  byId("scopeResults").hidden = true;
+  toolStatus("scopeStatus", "The example is intentionally unapproved.");
+});
+byId("scopeExportButton").addEventListener("click", () => {
+  if (state.scopeResult) downloadJson(state.scopeResult, "aegisforge-assessment-plan.json");
 });

@@ -6,7 +6,7 @@ from .analyzers import analyze_python, analyze_text
 from .dataflow import analyze_python_flows
 from .models import Finding, ScanResult, SEVERITY_ORDER
 
-SUPPORTED = {".py", ".pyw", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".php", ".rb", ".go", ".java", ".cs", ".json", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".env", ".sh", ".bash", ".sql", ".tf", ".xml", ".properties"}
+SUPPORTED = {".py", ".pyw", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".php", ".rb", ".go", ".java", ".cs", ".json", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".env", ".sh", ".bash", ".sql", ".tf", ".xml", ".properties", ".sol"}
 SPECIAL = {"Dockerfile", "Containerfile", ".env", ".env.local", ".env.production"}
 EXCLUDED = {".git", ".hg", ".svn", ".venv", "venv", "env", "node_modules", "__pycache__", "dist", "build", ".next", ".aegisforge"}
 MAX_FILE_BYTES = 1_000_000

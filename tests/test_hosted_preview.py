@@ -8,21 +8,21 @@ PREVIEW = Path(__file__).resolve().parents[1] / "hosted-preview"
 
 class HostedPreviewBoundaryTests(unittest.TestCase):
     def test_preview_assets_exist_and_are_self_hosted(self):
-        html = (PREVIEW / "index.html").read_text(encoding="utf-8")
+        html = (PREVIEW / "showcase.html").read_text(encoding="utf-8")
         self.assertIn('href="./preview.css"', html)
         self.assertIn('src="./preview.js"', html)
         self.assertTrue((PREVIEW / "preview.css").is_file())
         self.assertTrue((PREVIEW / "preview.js").is_file())
 
     def test_preview_has_no_file_upload_or_form_controls(self):
-        html = (PREVIEW / "index.html").read_text(encoding="utf-8").lower()
+        html = (PREVIEW / "showcase.html").read_text(encoding="utf-8").lower()
         self.assertNotRegex(html, r"<input\b")
         self.assertNotRegex(html, r"<form\b")
         self.assertNotIn('type="file"', html)
         self.assertNotIn('enctype="multipart/form-data"', html)
 
     def test_preview_disallows_network_connections(self):
-        html = (PREVIEW / "index.html").read_text(encoding="utf-8").lower()
+        html = (PREVIEW / "showcase.html").read_text(encoding="utf-8").lower()
         self.assertRegex(html, r"connect-src\s+'none'")
         self.assertNotIn("http-equiv=\"refresh\"", html)
         script = (PREVIEW / "preview.js").read_text(encoding="utf-8")
@@ -46,6 +46,14 @@ class HostedPreviewBoundaryTests(unittest.TestCase):
         self.assertIn("element.textContent = String(text)", script)
         self.assertIn("document.createElement", script)
         self.assertIn("document.createTextNode", script)
+
+    def test_default_hosted_route_is_the_real_browser_workbench(self):
+        html = (PREVIEW / "index.html").read_text(encoding="utf-8")
+        self.assertIn('src="./scan.js"', html)
+        self.assertIn('id="dependencyOnline"', html)
+        self.assertIn('id="tool-finance"', html)
+        self.assertIn('id="tool-scope"', html)
+        self.assertIn("Your ZIP archive is not uploaded to Render.", html)
 
     def test_fixture_export_identifies_itself_as_non_live_data(self):
         script = (PREVIEW / "preview.js").read_text(encoding="utf-8")

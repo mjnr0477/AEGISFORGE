@@ -17,6 +17,10 @@ from urllib.parse import urlsplit
 
 from .scanner import EXCLUDED, MAX_ENTRIES, MAX_FILE_BYTES, MAX_FILES, MAX_TOTAL_BYTES, scan_directory, should_scan
 from .project_map import build_project_map
+from .assessments import audit_financial_csv, build_assessment_plan, load_scope_manifest
+from .contracts import audit_smart_contracts
+from .dependencies import audit_dependencies, is_supported_lockfile
+from .models import Finding, SEVERITY_ORDER
 
 MAX_ARCHIVE_BYTES = 25 * 1024 * 1024
 MAX_ARCHIVE_ENTRIES = min(MAX_ENTRIES, 10_000)
@@ -167,7 +171,7 @@ def scan_archive_bytes(archive_bytes: bytes) -> dict[str, Any]:
                     directory_paths.add(canonical_parts[:index])
                 if any(part.casefold() in EXCLUDED for part in parts):
                     continue
-                if is_directory or not should_scan(Path(name)):
+                if is_directory or not (should_scan(Path(name)) or is_supported_lockfile(Path(name))):
                     continue
                 if info.file_size > MAX_FILE_BYTES:
                     raise ArchiveValidationError(f"source file exceeds the {MAX_FILE_BYTES}-byte limit: {name}")
@@ -200,7 +204,32 @@ def scan_archive_bytes(archive_bytes: bytes) -> dict[str, Any]:
                 destination.write_bytes(content)
             result = scan_directory(root)
             project_map = build_project_map(root)
-            return _json_result(result, project_map)
+            contract_result = audit_smart_contracts(root)
+            for item in contract_result["findings"]:
+                result.findings.append(Finding(
+                    rule_id=item["code"],
+                    severity=item["severity"],
+                    title=item["title"],
+                    message="Solidity source pattern detected; review the surrounding code and validate it in an isolated test environment.",
+                    path=item["path"],
+                    line=item["line"],
+                    column=1,
+                    evidence=item["evidence"],
+                    remediation=item["recommendation"],
+                    confidence=item["confidence"],
+                ))
+            result.findings.sort(key=lambda finding: (
+                SEVERITY_ORDER.get(finding.severity, 99),
+                finding.path,
+                finding.line,
+                finding.rule_id,
+            ))
+            result.errors.extend(contract_result["errors"])
+            payload = _json_result(result, project_map)
+            dependency_audit = audit_dependencies(root, online=False)
+            dependency_audit["input"] = "uploaded-project"
+            payload["dependency_audit"] = dependency_audit
+            return payload
 
 class AegisForgeLocalServer(ThreadingHTTPServer):
     daemon_threads = True

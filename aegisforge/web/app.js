@@ -177,12 +177,98 @@ function renderWarnings(errors) {
   }
 }
 
+
+function renderDependencyAudit(report) {
+  const stats = byId("dependencyStats");
+  const findings = byId("dependencyFindings");
+  const packages = byId("dependencyPackages");
+  stats.replaceChildren();
+  findings.replaceChildren();
+  packages.replaceChildren();
+
+  if (!report) {
+    byId("dependencyMeta").textContent = "Dependency inventory was not returned.";
+    byId("dependencyMode").textContent = "UNAVAILABLE";
+    return;
+  }
+
+  byId("dependencyMode").textContent = report.online ? "OSV ONLINE" : "OFFLINE";
+  byId("dependencyMeta").textContent =
+    report.lockfiles_read + " lockfile(s) read · " +
+    report.dependency_count + " resolved package version(s) · " +
+    (report.online ? "OSV.dev lookup was requested" : "no network vulnerability lookup was made");
+
+  const counts = [
+    ["Lockfiles", report.lockfiles_read || 0],
+    ["Packages", report.dependency_count || 0],
+    ["Advisories", (report.findings || []).length],
+    ["Warnings", (report.errors || []).length]
+  ];
+  for (const [label, value] of counts) {
+    const tile = element("div", "project-map-stat");
+    tile.append(element("span", "project-map-count", value));
+    tile.append(element("span", "project-map-label", label));
+    stats.append(tile);
+  }
+
+  const advisories = report.findings || [];
+  if (!advisories.length) {
+    const message = report.online
+      ? "No OSV advisory matches were returned for the resolved versions checked. This is not a guarantee of safety."
+      : "Offline inventory only. Enable the optional OSV.dev check before scanning to look up known vulnerability advisories.";
+    findings.append(element("div", "empty-state", message));
+  } else {
+    for (const finding of advisories) {
+      const card = element("article", "finding-card high");
+      const top = element("div", "finding-top");
+      top.append(element("span", "finding-rule", finding.id));
+      top.append(element("span", "severity medium", "ADVISORY"));
+      card.append(top);
+      card.append(element("h3", "", finding.ecosystem + " · " + finding.package + "@" + finding.version));
+      card.append(element("p", "finding-message", finding.summary || "OSV advisory matched this package version. Review the advisory details."));
+      if ((finding.severity_vectors || []).length) {
+        card.append(element("div", "finding-location", "CVSS: " + finding.severity_vectors.join(" · ")));
+      }
+      const link = element("a", "dependency-advisory-link", "Open advisory ↗");
+      link.href = finding.url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      card.append(link);
+      card.append(element("div", "finding-location", "Lockfile: " + (finding.sources || []).join(", ")));
+      findings.append(card);
+    }
+  }
+
+  if (report.errors && report.errors.length) {
+    const warning = element("div", "project-map-warning", report.errors.join(" · "));
+    packages.append(warning);
+  }
+
+  const dependencies = report.dependencies || [];
+  if (!dependencies.length) {
+    packages.append(element("div", "empty-state", "No supported locked dependency versions were found."));
+    return;
+  }
+  packages.append(element("div", "project-map-list-heading", "RESOLVED DEPENDENCY INVENTORY"));
+  for (const item of dependencies.slice(0, 40)) {
+    const row = element("div", "project-module");
+    row.append(element("strong", "project-module-name", item.ecosystem + " · " + item.name));
+    row.append(element("span", "project-module-counts", item.version));
+    packages.append(row);
+  }
+  if (dependencies.length > 40) {
+    packages.append(element("div", "project-map-more",
+      "Showing 40 of " + dependencies.length + " packages. Export the JSON report for the complete inventory."));
+  }
+}
+
 function showResult(result) {
   state.result = result;
   state.filter = "all";
   byId("scanMeta").textContent = (result.scanned_files || 0) + " files analyzed · " + (result.skipped_files || 0) + " skipped";
   renderSummary(result);
   renderProjectMap(result.project_map);
+  renderDependencyAudit(result.dependency_audit);
   renderFindings();
   renderWarnings(result.errors || []);
   for (const button of byId("filters").querySelectorAll("button")) {
@@ -202,9 +288,12 @@ async function runScan() {
   progress.hidden = false;
   dropZone.setAttribute("aria-disabled", "true");
   byId("removeFile").disabled = true;
-  setStatus("Scanning locally. Uploaded source files are not executed.");
+  setStatus(byId("dependencyOnline").checked
+    ? "Scanning locally; optional OSV lookup sends package coordinates only. Source files stay on this device."
+    : "Scanning locally. Uploaded source files are not executed; dependency inventory stays offline.");
   try {
-    const response = await fetch("/api/scan", {
+    const scanUrl = byId("dependencyOnline").checked ? "/api/scan?online-dependencies=1" : "/api/scan";
+    const response = await fetch(scanUrl, {
       method: "POST",
       headers: { "Content-Type": "application/zip" },
       body: state.file,

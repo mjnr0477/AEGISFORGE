@@ -40,3 +40,26 @@ New analyzers should return Finding objects and use stable rule IDs in the share
 ## Honest capability boundary
 
 The mission runner is a deterministic workflow and permission-gated tool-execution foundation. The project map is a syntactic structure index, not a general semantic reasoner. The data-flow analyzer is a limited static approximation, not a complete taint engine. AegisForge is not a trained general-purpose AI model, does not autonomously invent objectives, and cannot control arbitrary software or devices. Those would require separate engineering, model research, and carefully scoped device adapters.
+
+
+## Multi-domain assessment layer (0.5.0 development)
+
+The assessment layer broadens the product from a source-only workbench into a scope-bound planner for different classes of software-controlled systems. A manifest must explicitly declare an owner, authorization basis, and assets. The planner maps each declared asset type to relevant questions and evidence requirements. Unknown asset types are not guessed: they receive an identification-first plan.
+
+Supported planning profiles currently include web applications, APIs, banking/core-ledger systems, payment flows, crypto exchanges, smart contracts, broker/trading platforms, servers, network appliances, IoT devices and robots. A planned test is a hypothesis for a qualified reviewer; the planner does not run it.
+
+### Offline financial-flow audit
+
+The financial CSV auditor reads a local export with bounded file and row counts. It recognizes common transaction, reference, amount, currency, status, fee, timestamp, debit, credit and journal fields. It flags candidate identity, amount, fee, time-ordering, duplicate-reference and journal-balance anomalies. It never writes to the input file or connects to a financial institution.
+
+The auditor is a first evidence adapter, not a bank integration. Real financial assurance requires the institution's approved read-only exports, test accounts, documented accounting semantics and reconciliation sources. Duplicate transaction IDs are not flagged in line-oriented double-entry exports that include debit and credit columns, because multiple lines may represent one valid journal.
+
+### Offline Solidity source review
+
+The Solidity auditor reads local `.sol` files and searches for a small set of review patterns. It does not compile or execute contracts, inspect deployed bytecode, connect to a chain or submit transactions. Every finding is explicitly heuristic and must be verified with unit, fuzz, invariant or formal testing.
+
+### Discovery and control architecture boundary
+
+There is no universal method to discover and control all software-controlled equipment. A bank, a brokerage, an EVM contract, a Linux host and an industrial robot expose different trust boundaries and interfaces. Future discovery adapters must declare their protocol, required permissions, safety impact, read/write capabilities, rate limits, and rollback behaviour. The default should be passive or read-only. Any action that changes a system must be explicitly authorized, narrowly scoped, logged, reversible where possible, and disabled until an operator approves it.
+
+The current 0.5.0 development layer adds planning and local evidence analysis. It does not yet implement passive network discovery, general device control, live institution connectors, a general AI reasoner or autonomous exploitation.

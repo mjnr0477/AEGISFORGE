@@ -32,7 +32,7 @@ LOCKFILE_NAMES = {
 }
 
 
-def _is_lockfile(path: Path) -> bool:
+def is_supported_lockfile(path: Path) -> bool:
     name = path.name.lower()
     return name in LOCKFILE_NAMES or (name.startswith("requirements") and name.endswith(".txt"))
 
@@ -251,7 +251,7 @@ def collect_dependencies(target: str | Path) -> dict[str, Any]:
         dirs[:] = sorted(name for name in dirs if name not in EXCLUDED_DIRS and not (Path(current) / name).is_symlink())
         for name in sorted(names):
             path = Path(current) / name
-            if _is_lockfile(path):
+            if is_supported_lockfile(path):
                 if path.is_symlink():
                     errors.append(f"{path.relative_to(root).as_posix()}: symbolic link skipped")
                     continue

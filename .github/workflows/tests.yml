@@ -42,6 +42,8 @@ jobs:
           python-version: "3.12"
       - run: node --check aegisforge/web/app.js
       - run: node --check hosted-preview/preview.js
+      - run: node --check hosted-preview/scan.js
+      - run: node --check hosted-preview/scan-worker.mjs
       - run: |
           python - <<'PY'
           from pathlib import Path
@@ -59,7 +61,10 @@ jobs:
               raise SystemExit(
                   f"Hosted preview version label must contain {preview_expected!r} exactly once"
               )
-          print(f"Local and hosted browser version labels match package version {__version__}.")
+          scanner = Path("hosted-preview/scan.html").read_text(encoding="utf-8")
+          if "scan-worker.mjs" not in scanner or "pyodide" not in scanner.lower():
+              raise SystemExit("Browser scanner page is missing its worker runtime")
+          print(f"Browser and sample preview version labels match package version {__version__}.")
           PY
 
   package:

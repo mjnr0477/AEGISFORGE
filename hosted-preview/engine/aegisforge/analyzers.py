@@ -8,6 +8,10 @@ from .rules import RULE_MAP
 SECRET_RE = re.compile(r"""(?i)\b([A-Z0-9_.-]*(?:password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|credential|token)[A-Z0-9_.-]*)\b\s*[:=]\s*(?:"([^"\r\n]{8,})"|'([^'\r\n]{8,})'|([^\s,;#}\]]{8,}))""")
 PRIVATE_KEY_RE = re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----")
 PLACEHOLDERS = {"example", "changeme", "change-me", "placeholder", "redacted", "dummy", "test", "testing", "none", "null", "true", "false"}
+C_SOURCE_SUFFIXES = {".c", ".h", ".cc", ".hh", ".cpp", ".hpp", ".cxx", ".hxx", ".ino"}
+C_UNSAFE_MEMORY_RE = re.compile(r"\b(?:gets|strcpy|strcat|sprintf|vsprintf)\s*\(")
+C_SHELL_EXEC_RE = re.compile(r"\b(?:system|popen|_popen)\s*\(")
+RUST_UNSAFE_RE = re.compile(r"\bunsafe\s*(?:\{|fn\b|impl\b|trait\b)")
 BEARER_RE = re.compile(r"(?i)(\bBearer\s+)[A-Za-z0-9._~+/=-]{12,}")
 JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b")
 AWS_RE = re.compile(r"\bAKIA[0-9A-Z]{16}\b")
@@ -150,7 +154,7 @@ def analyze_text(text: str, rel_path: str) -> list[Finding]:
     name = Path(rel_path).name.lower()
     for n, line in enumerate(lines, 1):
         stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
+        if not stripped or stripped.startswith(("#", "//", "/*", "*", "<!--")):
             continue
         if PRIV_RE.search(line):
             findings.append(_finding("AF-CON-001", rel_path, n, 1, stripped, "high"))
@@ -173,6 +177,13 @@ def analyze_text(text: str, rel_path: str) -> list[Finding]:
             findings.append(_finding("AF-SEC-002", rel_path, n, 1, "private-key material present", "high"))
         if DEBUG_RE.search(line):
             findings.append(_finding("AF-CFG-001", rel_path, n, 1, stripped, "medium"))
+        if suffix in C_SOURCE_SUFFIXES:
+            if C_UNSAFE_MEMORY_RE.search(line):
+                findings.append(_finding("AF-C-001", rel_path, n, 1, stripped, "low"))
+            if C_SHELL_EXEC_RE.search(line):
+                findings.append(_finding("AF-C-002", rel_path, n, 1, stripped, "low"))
+        if suffix == ".rs" and RUST_UNSAFE_RE.search(line):
+            findings.append(_finding("AF-RS-001", rel_path, n, 1, stripped, "low"))
     if re.search(r"(?i)(?:allow-origin|allowed-origins|cors_origins)[^\r\n]{0,80}\*", text) and re.search(r"(?i)(?:allow-credentials|supports_credentials|credentials)\s*[:=]\s*(?:true|1)", text):
         line = next((i for i, row in enumerate(lines, 1) if re.search(r"(?i)(?:allow-origin|allowed-origins|cors_origins)[^\r\n]{0,80}\*", row)), 1)
         findings.append(_finding("AF-CFG-002", rel_path, line, 1, lines[line-1].strip(), "medium"))

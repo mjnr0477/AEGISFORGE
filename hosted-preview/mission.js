@@ -75,7 +75,7 @@ function renderTargets(targets) {
     const actions = node("div", "target-actions");
     const inspect = node("button", "mini-button primary", "Inspect source");
     inspect.type = "button";
-    inspect.addEventListener("click", () => inspectRepo(target.repository));
+    inspect.addEventListener("click", () => inspectRepo(target));
     actions.append(inspect);
     if (target.homepage) {
       const site = node("button", "mini-button", "Check linked website");
@@ -159,12 +159,21 @@ function showReport(title, subtitle, builder) {
   $("reportPanel").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-async function inspectRepo(repository) {
+async function inspectRepo(target) {
   if (state.busy) return;
+  const repository = typeof target === "string" ? target : target.repository;
+  const metadata = typeof target === "string" ? {} : target;
+  const params = new URLSearchParams({
+    repo: repository,
+    branch: metadata.default_branch || "main",
+    homepage: metadata.homepage || "",
+    description: metadata.description || "",
+    language: metadata.language || ""
+  });
   setBusy(true);
   setStatus("discoveryStatus", "Inspecting public source for " + repository + ". Downloading a bounded archive, then running static and dependency analysis…");
   try {
-    const result = await api("/api/inspect?repo=" + encodeURIComponent(repository), 180000);
+    const result = await api("/api/inspect?" + params.toString(), 180000);
     showReport("Source assessment · " + result.repository,
       (result.language || "Mixed source") + " · " + result.source_files_inspected + " supported files inspected · " + (result.stars || 0) + " stars",
       (body) => {
@@ -269,4 +278,8 @@ $("siteAddress").addEventListener("keydown", (event) => {
   if (event.key === "Enter") $("siteCheckButton").click();
 });
 $("closeReport").addEventListener("click", () => { $("reportPanel").hidden = true; });
-checkHealth();
+async function startAgent() {
+  await checkHealth();
+  await discover("all");
+}
+startAgent();

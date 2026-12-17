@@ -321,18 +321,36 @@ def _scrub(text: Any, limit: int = 420) -> str:
     return value[:limit]
 
 
-def inspect_repository(repository: str) -> dict[str, Any]:
+def inspect_repository(
+    repository: str,
+    branch: str = "main",
+    homepage: str = "",
+    description: str = "",
+    language: str = "",
+) -> dict[str, Any]:
+    """Inspect an explicitly selected public repository branch without executing it.
+
+    Branch and project display metadata come from the live discovery result. This
+    avoids a second GitHub API metadata lookup and its tighter unauthenticated quota.
+    """
     slug = _safe_repo_slug(repository)
-    cached = _cached("inspect:" + slug.lower(), 900)
+    branch = str(branch or "main").strip()
+    if (
+        not re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", branch)
+        or branch.startswith("/")
+        or branch.endswith("/")
+        or any(part in {"", ".", ".."} for part in branch.split("/"))
+    ):
+        raise AgentError("Repository branch name was not safe to use.")
+    cache_key = "inspect:" + slug.lower() + ":" + branch
+    cached = _cached(cache_key, 900)
     if cached is not None:
         return cached
 
-    metadata = _http_json(f"{GITHUB_API}/repos/{urllib.parse.quote(slug, safe='/')}")
-    if metadata.get("private") is True or metadata.get("archived") is True:
-        raise AgentError("Only active public repositories are eligible for discovery assessment.")
-    canonical_slug = _safe_repo_slug(str(metadata.get("full_name") or slug))
-    branch = str(metadata.get("default_branch") or "main")
-    archive_bytes = _github_archive(canonical_slug, branch)
+    safe_homepage = _clean_homepage(homepage)
+    safe_description = _scrub(description, 360)
+    safe_language = _scrub(language, 60)
+    archive_bytes = _github_archive(slug, branch)
 
     with tempfile.TemporaryDirectory(prefix="aegisforge-public-repo-") as temporary:
         root = Path(temporary).resolve()
@@ -392,22 +410,20 @@ def inspect_repository(repository: str) -> dict[str, Any]:
                     "reason": "Dependency changes require project-owner approval and regression testing.",
                 })
 
-        summary = scan.summary()
         result = {
-            "repository": canonical_slug,
-            "repository_url": metadata.get("html_url"),
-            "homepage": _clean_homepage(metadata.get("homepage")),
-            "description": _scrub(metadata.get("description") or "", 360),
+            "repository": slug,
+            "repository_url": f"https://github.com/{slug}",
+            "homepage": safe_homepage,
+            "description": safe_description,
             "default_branch": branch,
-            "stars": int(metadata.get("stargazers_count") or 0),
-            "language": metadata.get("language"),
+            "language": safe_language,
             "source_files_inspected": file_count,
             "source_archive_bytes": len(archive_bytes),
             "static_analysis": {
                 "complete": not scan.errors and not warnings,
                 "scanned_files": scan.scanned_files,
                 "skipped_files": scan.skipped_files,
-                "summary": summary,
+                "summary": scan.summary(),
                 "findings": findings,
                 "errors": [_scrub(error, 240) for error in scan.errors[:30]],
             },
@@ -421,7 +437,7 @@ def inspect_repository(repository: str) -> dict[str, Any]:
             },
             "fix_plan": fix_plan[:120],
             "actions_taken": [
-                "Fetched a bounded public source archive.",
+                "Fetched a bounded public source archive from the discovered repository branch.",
                 "Extracted supported source and lockfiles without executing project code.",
                 "Ran AegisForge static rules and optional package-coordinate advisory lookup.",
             ],
@@ -434,7 +450,7 @@ def inspect_repository(repository: str) -> dict[str, Any]:
             "warnings": warnings,
             "assessment_boundary": "Read-only assessment of public source. A finding is a lead for review, not proof of exploitability.",
         }
-    _store_cache("inspect:" + slug.lower(), result)
+    _store_cache(cache_key, result)
     return result
 
 
@@ -708,7 +724,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, discover(lane))
             elif parsed.path == "/api/inspect":
                 repository = (query.get("repo") or [""])[0]
-                self._send(200, inspect_repository(repository))
+                branch = (query.get("branch") or ["main"])[0]
+                homepage = (query.get("homepage") or [""])[0]
+                description = (query.get("description") or [""])[0]
+                language = (query.get("language") or [""])[0]
+                self._send(200, inspect_repository(repository, branch, homepage, description, language))
             elif parsed.path == "/api/site-check":
                 website = (query.get("url") or [""])[0]
                 self._send(200, inspect_website(website))

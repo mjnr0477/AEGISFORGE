@@ -24,6 +24,11 @@ class HostedAgentValidationTests(unittest.TestCase):
         with self.assertRaises(agent.AgentError):
             agent.discover("unknown")
 
+    def test_repository_branch_rejects_traversal(self):
+        for branch in ("../main", "/main", "main/../other", "main//evil"):
+            with self.subTest(branch=branch), self.assertRaises(agent.AgentError):
+                agent.inspect_repository("owner/repo", branch=branch)
+
     def test_site_url_blocks_loopback(self):
         host, path, port, scheme, https = agent._normalise_site_url("http://127.0.0.1/")
         self.assertEqual(host, "127.0.0.1")

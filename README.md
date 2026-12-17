@@ -1,8 +1,8 @@
 # AegisForge
 
-**Offline, local-first software security workbench and deterministic engineering runner.** AegisForge reads source code and configuration, reports evidence-backed findings, builds a structural index of Python projects, checks selected local source-to-sink flows, tracks baselines, prepares repairs, and sequences approved tools. It requires no external AI API, telemetry service, or cloud model.
+**A hosted discovery and security-assessment agent backed by a deterministic engineering engine.** AegisForge searches public software projects across web, AI and robotics, inspects public source and pinned dependencies, checks linked websites for common security-hardening gaps, and turns evidence into remediation plans. It does not require a paid AI API, GPU, or user-uploaded project archive.
 
-## Current repository build: 0.5.0
+## Current repository build: 0.6.0
 
 The repository includes static analyzers, a bounded scanner, a read-only Python project map, conservative Python data-flow checks, text/Markdown/JSON/SARIF reports, local finding baselines, preview-first repairs, a loopback-only browser workbench, a deterministic mission runner, and a default-deny authority kernel.
 
@@ -69,11 +69,15 @@ aegisforge mission audit ./my-project --format markdown --output ./aegisforge-re
 
 The Markdown report includes the current findings, source locations, evidence, suggested remediation, Python structure summary, review steps, and any built-in repair diffs. It deliberately uses the project folder name instead of the machine's full absolute path. The default mission is preview-only: it does not apply proposed repairs. Review the report and diffs before separately authorizing any changes. A report with no findings is not a security certification.
 
-### Public static preview
+### Hosted discovery agent
 
-A separate demonstration site lives in `hosted-preview/`. It contains fixed illustrative reports so visitors can explore the findings layout, severity filters, project summaries, and JSON export without uploading source code. The fixtures are not live scan results. The preview has no upload input, scanning endpoint, account flow, or remote execution; its Content Security Policy blocks network connections from the page.
+The live discovery-first application is [AegisForge on Render](https://aegisforge-preview.onrender.com/). Its static frontend is served from `hosted-preview/`; the public agent API is deployed separately from `agent-service/`.
 
-Host this directory only as a static site from the repository root (no build command, publish directory `hosted-preview`). Do not deploy it as a web service or connect it to the local scanner. Real project scanning remains local to the user's device.
+The agent discovers public GitHub repositories across four lanes: websites/web applications, general software, AI/machine learning, and robotics. It can retrieve a bounded archive of a selected public repository, inspect supported source/configuration files without executing them, check pinned dependencies against OSV.dev, and return a remediation plan. For a linked homepage or another public URL, it performs a passive TLS/HTTP header check.
+
+The hosted agent does not ask visitors to upload files. Its repository assessment is read-only: it does not change public projects, run their code or firmware, contact their application APIs, create issues, or submit pull requests. Its website assessment performs one passive HEAD request and TLS handshake; it does not crawl, fuzz, exploit, log in, scan ports, or alter the site. A public target is not automatically an authorized target for active testing or modification. Any real repair to another party's system requires explicit permission and a verified owner-controlled integration.
+
+The Render web service uses the free plan and no persistent database or GPU. Free web services may sleep when idle and take time to wake. Discovery is based on public GitHub search, not a complete index of every internet host. Findings are review leads, not proof of exploitability.
 
 ### Local browser workbench
 
@@ -259,11 +263,11 @@ When an audit path is configured (and always for the CLI), approvals and authori
 
 ## Safety model
 
-- Only scan source code and systems you own or are explicitly authorized to assess.
-- Source files are read and Python is parsed with the AST; scanned code is never imported or executed.
+- Public source archives may be inspected read-only; active testing and all remote changes require explicit authorization.
+- Website discovery checks are passive only; source files are read and Python is parsed with the AST; scanned code is never imported or executed.
 - Malformed Python files are reported as incomplete AST analysis, not silently reported as clean.
 - Symlinks are rejected; individual-file, aggregate-byte, file-count, directory-count and entry-count limits bound scanning.
-- Browser uploads are accepted only by the loopback server and are never forwarded to another service.
+- The hosted discovery application does not accept project-file uploads. The optional local browser workbench accepts archives only on loopback and never forwards them to another service.
 - The local tool registry exposes only explicit built-in tools; mutating calls require explicit approval.
 - The authority kernel defaults to deny, matches exact resource scopes, requires expiring grants, and requires a one-time human approval token for mutating capability decisions.
 - Evidence is redacted before it enters reports.

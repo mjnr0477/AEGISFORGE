@@ -4,249 +4,107 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#101416">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' https://cdn.jsdelivr.net https://api.osv.dev; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'">
+  <meta name="theme-color" content="#0b1114">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self' https://aegisforge-agent.onrender.com https://api.github.com https://api.osv.dev; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'">
   <meta name="referrer" content="no-referrer">
-  <meta name="description" content="Browser-based software, dependency and financial-flow security analysis. Your project files stay in this browser.">
-  <title>AegisForge — Browser Security Scanner</title>
-  <link rel="stylesheet" href="./scan.css">
-  <script defer src="./scan.js"></script>
+  <meta name="description" content="AegisForge discovers public software, AI, robotics and web projects, assesses exposed risks and builds remediation plans.">
+  <title>AEGISFORGE — Discovery Agent</title>
+  <link rel="stylesheet" href="./mission.css">
+  <script defer src="./mission.js"></script>
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="./" aria-label="AegisForge home">
-      <span class="brand-mark" aria-hidden="true">A</span>
+      <span class="brand-mark">A</span>
       <span class="brand-name">AEGIS<span>FORGE</span></span>
     </a>
     <div class="top-meta">
-      <span class="live-dot"></span>
-      <span>BROWSER SECURITY WORKBENCH</span>
+      <span class="pulse" aria-hidden="true"></span>
+      <span>DISCOVERY AGENT</span>
       <span class="version" id="version">v0.6.0</span>
     </div>
   </header>
 
   <main class="shell">
-    <section class="intro" aria-labelledby="page-title">
-      <div class="eyebrow"><span class="eyebrow-line"></span> SOFTWARE SECURITY / FIELD LAB</div>
-      <h1 id="page-title">Find the weak seam.<br><span>Prove it. Fix it.</span></h1>
-      <p class="intro-copy">Inspect software you own or are authorized to assess. AegisForge runs its Python analysis engine inside your browser with WebAssembly. Your ZIP archive is not uploaded to Render.</p>
-      <p class="runtime-note">The first scan downloads a pinned Python runtime from a public CDN. Your project archive is processed on this device and is not sent to that CDN.</p>
-      <div class="trust-strip" aria-label="Processing guarantees">
-        <span><b>01</b> NO AI API</span>
-        <span><b>02</b> NO SERVER UPLOAD</span>
-        <span><b>03</b> SOURCE NEVER EXECUTED</span>
+    <section class="hero">
+      <div class="eyebrow">DISCOVER · INVESTIGATE · IMPROVE</div>
+      <h1>Find what needs fixing.<br><span>Then work out the fix.</span></h1>
+      <p class="hero-copy">AegisForge searches public software projects across the web, AI and robotics, inspects source code and dependencies, and checks linked websites for common security weaknesses. You do not need to bring it a project file.</p>
+      <div class="capabilities">
+        <span><b>01</b> AUTOMATIC DISCOVERY</span>
+        <span><b>02</b> EVIDENCE-BASED ANALYSIS</span>
+        <span><b>03</b> REPAIR PATHWAYS</span>
       </div>
     </section>
 
-    <nav class="tool-tabs" aria-label="AegisForge assessment tools">
-      <button class="tool-tab active" type="button" data-tool="software" aria-pressed="true">Software &amp; dependencies</button>
-      <button class="tool-tab" type="button" data-tool="finance" aria-pressed="false">Financial audit</button>
-      <button class="tool-tab" type="button" data-tool="scope" aria-pressed="false">Assessment planner</button>
-    </nav>
-    <div id="tool-software">
-
-    <section class="workbench" aria-label="Browser project scan">
-      <div class="workbench-main">
-        <div class="section-head">
-          <div>
-            <div class="eyebrow">01 / PROJECT INPUT</div>
-            <h2>Choose a project archive</h2>
-          </div>
-          <span class="step-state">ZIP ONLY</span>
-        </div>
-        <div class="drop-zone" id="dropZone" role="button" tabindex="0" aria-label="Choose a project ZIP archive">
-          <input id="fileInput" type="file" accept=".zip,application/zip" hidden>
-          <div class="drop-icon" aria-hidden="true">
-            <svg viewBox="0 0 32 32" fill="none"><path d="M16 21V5m0 0-6 6m6-6 6 6M6 19v7h20v-7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </div>
-          <div class="drop-title">Drop your ZIP here</div>
-          <p>or <span>browse files</span> on your device</p>
-          <div class="drop-foot">Maximum archive size: 8 MB · ZIP files only</div>
-        </div>
-        <div class="file-row" id="fileRow" hidden>
-          <div class="file-icon" aria-hidden="true">ZIP</div>
-          <div class="file-meta">
-            <strong id="fileName">project.zip</strong>
-            <span id="fileSize">0 KB</span>
-          </div>
-          <button class="text-button" id="removeFile" type="button">Remove</button>
-        </div>
-
-        <div class="scan-actions">
-          <button class="button button-primary" id="scanButton" type="button" disabled>
-            <span class="button-icon" aria-hidden="true">↗</span>
-            Run browser scan
-          </button>
-          <button class="button button-quiet" id="cancelButton" type="button" hidden>Cancel</button>
-        </div>
-        <label class="dependency-opt-in" for="dependencyOnline">
-          <input id="dependencyOnline" type="checkbox">
-          <span><strong>Optional online vulnerability lookup (OSV.dev)</strong><small>Only package names, ecosystems and resolved versions are sent. Project source, ZIP contents, credentials and local file names stay in this browser. Off by default.</small></span>
-        </label>
-        <div class="status-line" id="statusLine" role="status" aria-live="polite">Waiting for a project archive.</div>
-
-        <div class="scan-progress" id="progress" hidden>
-          <span class="progress-track"><span></span></span>
-          <span>Loading the browser Python engine and analyzing source files…</span>
-        </div>
+    <section class="agent-strip" aria-label="Agent status">
+      <div class="agent-indicator">
+        <span class="status-dot" id="healthDot"></span>
+        <div><strong id="healthTitle">Connecting to AegisForge agent</strong><small id="healthMessage">Checking the hosted analysis service.</small></div>
       </div>
-
-      <aside class="scope-panel">
-        <div class="eyebrow">SCAN BOUNDARY</div>
-        <h3>What happens to your code?</h3>
-        <ul class="scope-list">
-          <li><span class="scope-check">✓</span><span>ZIP is opened inside the browser’s temporary Python filesystem.</span></li>
-          <li><span class="scope-check">✓</span><span>Supported source and configuration files are read and analyzed in this browser.</span></li>
-          <li><span class="scope-check">✓</span><span>Python is parsed; your project code is never executed.</span></li>
-          <li><span class="scope-check">✓</span><span>The temporary archive and extracted files are removed when the scan finishes.</span></li>
-        </ul>
-        <div class="limit-note">
-          <span class="limit-mark">!</span>
-          <p>Static checks can miss issues or produce false positives. A clean scan is not a security certification.</p>
-        </div>
-      </aside>
+      <div class="agent-facts"><span>PUBLIC SOURCE INTELLIGENCE</span><span>NO PAID AI API</span><span>NO CODE EXECUTION</span></div>
     </section>
 
-    <section class="results" id="results" hidden aria-labelledby="results-title">
-      <div class="results-heading">
+    <section class="discover-section">
+      <div class="section-heading">
         <div>
-          <div class="eyebrow">02 / SCAN EVIDENCE</div>
-          <h2 id="results-title">Findings</h2>
-          <p id="scanMeta" class="scan-meta"></p>
+          <div class="eyebrow">01 / TARGET DISCOVERY</div>
+          <h2>Let AegisForge find targets</h2>
+          <p>Discover active public projects, then choose what to investigate. Results come from public GitHub repository search.</p>
         </div>
-        <button class="button button-outline" id="exportButton" type="button">Export JSON ↓</button>
+        <button class="primary-button" id="discoverAll" type="button">Discover targets <span aria-hidden="true">↗</span></button>
       </div>
-
-      <section class="project-map-panel" id="projectMap" aria-labelledby="projectMapTitle">
-        <div class="project-map-heading">
-          <div>
-            <div class="eyebrow">03 / STRUCTURE INDEX</div>
-            <h3 id="projectMapTitle">Python project map</h3>
-            <p id="projectMapMeta" class="scan-meta"></p>
-          </div>
-          <span class="step-state">READ ONLY</span>
-        </div>
-        <div class="project-map-stats" id="projectMapStats"></div>
-        <div class="project-map-modules" id="projectMapModules"></div>
-      </section>
-
-      <section class="project-map-panel dependency-audit-panel" id="dependencyAudit" aria-labelledby="dependencyAuditTitle">
-        <div class="project-map-heading">
-          <div>
-            <div class="eyebrow">SUPPLY-CHAIN / DEPENDENCY REVIEW</div>
-            <h3 id="dependencyAuditTitle">Dependency risk inventory</h3>
-            <p id="dependencyMeta" class="scan-meta"></p>
-          </div>
-          <span class="step-state" id="dependencyMode">OFFLINE</span>
-        </div>
-        <div class="project-map-stats" id="dependencyStats"></div>
-        <div class="finding-list" id="dependencyFindings"></div>
-        <div class="project-map-modules" id="dependencyPackages"></div>
-        <p class="limit-copy">Only supported lockfiles with resolved versions are inventoried. OSV matches are advisory leads, not proof of exploitability. An unavailable or incomplete lookup is never reported as a clean result.</p>
-      </section>
-
-      <div class="summary-grid" id="summaryGrid" aria-label="Finding counts"></div>
-
-      <div class="findings-toolbar">
-        <div class="eyebrow">REVIEW FINDINGS</div>
-        <div class="filters" id="filters" aria-label="Filter findings">
-          <button type="button" class="filter active" data-filter="all" aria-pressed="true">All</button>
-          <button type="button" class="filter" data-filter="critical" aria-pressed="false">Critical</button>
-          <button type="button" class="filter" data-filter="high" aria-pressed="false">High</button>
-          <button type="button" class="filter" data-filter="medium" aria-pressed="false">Medium</button>
-          <button type="button" class="filter" data-filter="low" aria-pressed="false">Low</button>
-        </div>
+      <div class="lane-tabs" role="group" aria-label="Discovery category">
+        <button class="lane active" data-lane="all" type="button" aria-pressed="true">All areas</button>
+        <button class="lane" data-lane="web" type="button" aria-pressed="false">Websites</button>
+        <button class="lane" data-lane="software" type="button" aria-pressed="false">Software</button>
+        <button class="lane" data-lane="ai" type="button" aria-pressed="false">AI systems</button>
+        <button class="lane" data-lane="robotics" type="button" aria-pressed="false">Robotics</button>
       </div>
-      <div class="finding-list" id="findingList"></div>
-      <div class="warnings" id="warnings" hidden></div>
+      <div class="discovery-status" id="discoveryStatus" role="status" aria-live="polite">Ready. Start discovery to search for public targets.</div>
+      <div class="target-grid" id="targetGrid"></div>
     </section>
 
-    </div>
-
-    <section class="tool-panel finance-panel" id="tool-finance" hidden aria-label="Browser financial flow audit">
-      <div class="tool-panel-heading">
+    <section class="site-section">
+      <div class="section-heading compact">
         <div>
-          <div class="eyebrow">READ-ONLY / FINANCIAL EVIDENCE</div>
-          <h2>Audit a transaction or ledger export</h2>
-          <p>Choose a CSV export you are authorized to review. The financial audit runs in this browser. No bank, exchange, wallet or broker is contacted.</p>
+          <div class="eyebrow">02 / WEBSITE SURFACE CHECK</div>
+          <h2>Check a discovered website</h2>
+          <p>One passive TLS and HTTP header review. AegisForge does not attack, crawl or change the site.</p>
         </div>
-        <span class="step-state">CSV · 20 MB MAX</span>
       </div>
-      <div class="tool-input-row">
-        <label class="file-picker" for="financeFile">Choose CSV export</label>
-        <input id="financeFile" type="file" accept=".csv,text/csv" hidden>
-        <span class="selected-file" id="financeFileName">No file selected</span>
-        <button class="button button-primary" id="financeRunButton" type="button" disabled>Audit export</button>
+      <div class="site-input-row">
+        <input id="siteAddress" type="url" placeholder="https://example.com" autocomplete="url" aria-label="Public website address">
+        <button class="secondary-button" id="siteCheckButton" type="button">Check website</button>
       </div>
-      <p class="tool-status" id="financeStatus" role="status" aria-live="polite">Select a CSV export to begin.</p>
-      <div id="financeResults" hidden>
-        <div class="tool-result-heading">
-          <div>
-            <div class="eyebrow">AUDIT OUTPUT</div>
-            <h3>Candidate anomalies</h3>
-            <p class="scan-meta" id="financeMeta"></p>
-          </div>
-          <button class="button button-outline" id="financeExportButton" type="button">Export JSON ↓</button>
-        </div>
-        <div class="summary-grid" id="financeSummary"></div>
-        <div class="finding-list" id="financeFindings"></div>
-        <p class="limit-copy">Findings are anomaly candidates, not proof of fraud or loss. A clean report is not assurance that a ledger is correct. The CSV is not uploaded or changed.</p>
-      </div>
+      <div id="siteStatus" class="discovery-status" role="status" aria-live="polite">Discovered project homepages can be checked from their target cards.</div>
     </section>
 
-    <section class="tool-panel scope-panel-ui" id="tool-scope" hidden aria-label="Authorized assessment planner">
-      <div class="tool-panel-heading">
+    <section class="report-section" id="reportPanel" hidden>
+      <div class="section-heading compact">
         <div>
-          <div class="eyebrow">SCOPE FIRST / HUMAN-APPROVED</div>
-          <h2>Plan an authorized system assessment</h2>
-          <p>Generate target-specific investigation questions for software, APIs, financial systems, smart contracts, devices and other declared assets. The planner does not contact or test the target.</p>
+          <div class="eyebrow">03 / INVESTIGATION REPORT</div>
+          <h2 id="reportTitle">Assessment results</h2>
+          <p id="reportSub"></p>
         </div>
-        <span class="step-state">JSON MANIFEST</span>
+        <button class="secondary-button" id="closeReport" type="button">Close report</button>
       </div>
-      <label class="field-label" for="scopeManifest">Authorization and asset manifest</label>
-      <textarea id="scopeManifest" class="scope-editor" spellcheck="false" rows="16">{
-  "schema_version": 1,
-  "scope_name": "My authorized assessment",
-  "authorization": {
-    "approved": false,
-    "owner": "Asset owner",
-    "basis": "Written permission or owned test environment",
-    "expires": "YYYY-MM-DD"
-  },
-  "assets": [
-    {
-      "id": "payments-test",
-      "name": "Payments test environment",
-      "type": "payment_flow",
-      "description": "A test environment or locally supplied project.",
-      "interfaces": ["source repository", "sanitized CSV export"],
-      "artifacts": []
-    }
-  ]
-}</textarea>
-      <div class="tool-input-row">
-        <button class="button button-primary" id="scopePlanButton" type="button">Generate assessment plan</button>
-        <button class="button button-outline" id="scopeResetButton" type="button">Restore example</button>
-        <span class="field-hint">Only set approved=true when you have explicit permission.</span>
-      </div>
-      <p class="tool-status" id="scopeStatus" role="status" aria-live="polite">The example is intentionally unapproved.</p>
-      <div id="scopeResults" hidden>
-        <div class="tool-result-heading">
-          <div>
-            <div class="eyebrow">PROPOSED INVESTIGATION</div>
-            <h3 id="scopeResultTitle">Assessment plan</h3>
-            <p class="scan-meta" id="scopeMeta"></p>
-          </div>
-          <button class="button button-outline" id="scopeExportButton" type="button">Export plan ↓</button>
-        </div>
-        <div id="scopeAssets" class="scope-assets"></div>
-        <p class="limit-copy">Every proposed check needs human review and an authorized test environment. The plan does not execute tests, contact systems, move funds or control devices.</p>
+      <div id="reportBody"></div>
+    </section>
+
+    <section class="method-section">
+      <div class="eyebrow">HOW THE AGENT WORKS</div>
+      <div class="method-grid">
+        <article><span>01</span><h3>Discover</h3><p>Search public repositories in web, software, AI and robotics categories.</p></article>
+        <article><span>02</span><h3>Investigate</h3><p>Read bounded source archives, inspect code patterns and compare pinned dependencies with OSV advisories.</p></article>
+        <article><span>03</span><h3>Plan the fix</h3><p>Turn evidence into specific remediation steps and identify what needs a maintainer or owner.</p></article>
+        <article><span>04</span><h3>Verify safely</h3><p>Separate read-only evidence from changes that require explicit ownership and approval.</p></article>
       </div>
     </section>
 
     <footer class="footer">
-      <span>AEGISFORGE / HOSTED BROWSER SECURITY WORKBENCH</span>
-      <span><a href="./showcase.html" rel="noreferrer">EXPLORE SAMPLE REPORTS ↗</a> · <a href="https://github.com/mjnr0477/AEGISFORGE" target="_blank" rel="noreferrer">SOURCE REPOSITORY ↗</a></span>
+      <span>AEGISFORGE / HOSTED DISCOVERY AGENT</span>
+      <span>Public targets only · Read-only assessment · No unauthorized changes</span>
     </footer>
   </main>
 </body>

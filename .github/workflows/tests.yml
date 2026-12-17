@@ -43,7 +43,9 @@ jobs:
       - run: node --check aegisforge/web/app.js
       - run: node --check hosted-preview/preview.js
       - run: node --check hosted-preview/scan.js
+      - run: node --check hosted-preview/mission.js
       - run: node --check hosted-preview/scan-worker.mjs
+      - run: python -m py_compile agent-service/app.py
       - run: |
           python - <<'PY'
           from pathlib import Path
@@ -67,11 +69,16 @@ jobs:
               raise SystemExit(
                   f"Hosted showcase version label must contain {preview_expected!r} exactly once"
               )
+          mission_script = Path("hosted-preview/mission.js").read_text(encoding="utf-8")
+          if 'src="./mission.js"' not in scanner_root or 'href="./mission.css"' not in scanner_root:
+              raise SystemExit("Hosted homepage is missing its discovery-agent assets")
+          if "api/discover" not in mission_script or "api/inspect" not in mission_script:
+              raise SystemExit("Hosted homepage is missing discovery or assessment API integration")
           scanner = Path("hosted-preview/scan.html").read_text(encoding="utf-8")
           scanner_script = Path("hosted-preview/scan.js").read_text(encoding="utf-8")
           scanner_worker = Path("hosted-preview/scan-worker.mjs").read_text(encoding="utf-8")
-          if 'src="./scan.js"' not in scanner or 'src="./scan.js"' not in scanner_root or "scan-worker.mjs" not in scanner_script or "pyodide" not in scanner_worker.lower():
-              raise SystemExit("Hosted root or scanner page is missing its browser worker runtime")
+          if 'src="./scan.js"' not in scanner or "scan-worker.mjs" not in scanner_script or "pyodide" not in scanner_worker.lower():
+              raise SystemExit("Legacy local scanner page is missing its browser worker runtime")
           for module in ("assessments.py", "contracts.py", "dependencies.py"):
               if module not in scanner_worker:
                   raise SystemExit(f"Hosted worker is missing the {module} engine module")

@@ -13,6 +13,7 @@ This service powers the discovery-first AegisForge deployment. It runs on Render
 ## Safety and operating limits
 
 - Repository scans only read public source archives. They never execute repository code or firmware.
+- Source coverage includes Python, JavaScript/TypeScript, Go, Java, C#, PHP, Ruby, Solidity, C/C++, Arduino sketches, Rust, and selected project/robotics configuration formats. This is static rule coverage, not a full compiler, symbolic executor or hardware safety certification.
 - Website checks make one HEAD request after checking DNS results are public. They do not crawl, fuzz, enumerate ports, submit forms, log in, exploit, or modify the site.
 - No target files, packages, firmware or live systems are changed. The API returns evidence and remediation plans only.
 - An actual change to a repository or site requires explicit authorization and a verified owner-controlled integration. Public visibility is not authorization.

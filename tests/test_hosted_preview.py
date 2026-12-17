@@ -47,13 +47,24 @@ class HostedPreviewBoundaryTests(unittest.TestCase):
         self.assertIn("document.createElement", script)
         self.assertIn("document.createTextNode", script)
 
-    def test_default_hosted_route_is_the_real_browser_workbench(self):
+    def test_default_hosted_route_is_the_discovery_agent(self):
         html = (PREVIEW / "index.html").read_text(encoding="utf-8")
+        self.assertIn('src="./mission.js"', html)
+        self.assertIn('href="./mission.css"', html)
+        self.assertIn('id="discoverAll"', html)
+        self.assertIn('data-lane="ai"', html)
+        self.assertIn('data-lane="robotics"', html)
+        self.assertIn("You do not need to bring it a project file.", html)
+        self.assertNotIn('id="fileInput"', html)
+        self.assertTrue((PREVIEW / "mission.js").is_file())
+        self.assertTrue((PREVIEW / "mission.css").is_file())
+
+    def test_legacy_local_scanner_remains_separate(self):
+        html = (PREVIEW / "scan.html").read_text(encoding="utf-8")
         self.assertIn('src="./scan.js"', html)
         self.assertIn('id="dependencyOnline"', html)
         self.assertIn('id="tool-finance"', html)
         self.assertIn('id="tool-scope"', html)
-        self.assertIn("Your ZIP archive is not uploaded to Render.", html)
 
     def test_fixture_export_identifies_itself_as_non_live_data(self):
         script = (PREVIEW / "preview.js").read_text(encoding="utf-8")

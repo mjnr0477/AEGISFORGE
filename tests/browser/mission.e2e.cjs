@@ -143,10 +143,11 @@ async function main() {
 
     await page.locator('[data-lane="robotics"]').click();
     await page.waitForFunction(
-      () => document.querySelector("#targetGrid")?.children.length === 1,
+      () => document.querySelector("#discoveryStatus")?.textContent.includes("Discovery complete"),
       null,
       { timeout: 10000 }
     );
+    assert.equal(await page.locator("#targetGrid .target-card").count(), 1);
     assert.match(await page.locator("#targetGrid").textContent(), /Robotics/);
     await page.locator(".target-card .mini-button.primary").click();
     await page.waitForFunction(

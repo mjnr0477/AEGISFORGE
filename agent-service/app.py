@@ -706,10 +706,12 @@ class Handler(BaseHTTPRequestHandler):
         if not self._origin_allowed():
             self._send(403, {"error": "Origin is not allowed."})
             return
-        if not self._rate_ok():
+        parsed = urllib.parse.urlsplit(self.path)
+        # Render's health probe must remain reliable even when user-facing API
+        # traffic reaches its per-client quota.
+        if parsed.path not in {"/health", "/api/health"} and not self._rate_ok():
             self._send(429, {"error": "Request limit reached. Try again shortly."})
             return
-        parsed = urllib.parse.urlsplit(self.path)
         query = urllib.parse.parse_qs(parsed.query, max_num_fields=12)
         try:
             if parsed.path in {"/health", "/api/health"}:

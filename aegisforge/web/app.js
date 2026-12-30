@@ -375,7 +375,7 @@ byId("filters").addEventListener("click", (event) => {
 
 
 // Additional local-only assessment tools.
-const stateTools = { financeFile: null, financeResult: null, scopeResult: null };
+const stateTools = { financeFile: null, financeResult: null, scopeResult: null, siteResult: null };
 const financeInput = byId("financeFile");
 const financeButton = byId("financeAuditButton");
 const scopeEditor = byId("scopeManifest");
@@ -400,8 +400,91 @@ function downloadJson(payload, filename) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function renderSiteAudit(result) {
+  const summary = byId("siteSummary");
+  const checks = byId("siteChecks");
+  summary.replaceChildren();
+  checks.replaceChildren();
+  const totals = [
+    ["Checks", result.summary.checks || 0],
+    ["Findings", result.summary.findings || 0],
+    ["Review", result.summary.reviews || 0],
+    ["Passed", result.summary.passed || 0]
+  ];
+  for (const [label, value] of totals) {
+    const cell = element("div", "summary-cell");
+    cell.append(element("span", "summary-count", value));
+    cell.append(element("span", "summary-label", label));
+    summary.append(cell);
+  }
+  byId("siteMeta").textContent =
+    result.final_url + " · HTTP " + (result.http_status || "redirect blocked") +
+    " · " + (result.redirect_count || 0) + " same-host redirect(s)";
+  for (const item of result.checks || []) {
+    const card = element("article", "site-check " + item.status);
+    const top = element("div", "site-check-top");
+    top.append(element("span", "finding-rule", item.code));
+    top.append(element("span", "site-check-status " + item.status, item.status));
+    card.append(top);
+    card.append(element("h3", "", item.title));
+    card.append(element("p", "site-check-detail", item.detail));
+    const recommendation = element("p", "site-check-recommendation", "Review: " + item.recommendation);
+    card.append(recommendation);
+    checks.append(card);
+  }
+  byId("siteResults").hidden = false;
+}
+
+byId("siteAuditButton").addEventListener("click", async () => {
+  const url = byId("siteUrl").value.trim();
+  const basis = byId("siteAuthorizationBasis").value;
+  const confirmed = byId("siteAuthorize").checked;
+  if (!url) {
+    setToolStatus("siteStatus", "Enter a public website URL.", "error");
+    return;
+  }
+  if (!basis || !confirmed) {
+    setToolStatus("siteStatus", "Choose the authorization basis and confirm that the target is within your authorized scope.", "error");
+    return;
+  }
+  const button = byId("siteAuditButton");
+  button.disabled = true;
+  byId("siteExportButton").disabled = true;
+  byId("siteResults").hidden = true;
+  setToolStatus("siteStatus", "Sending one bounded, read-only request to the selected public page…");
+  try {
+    const headers = { "Content-Type": "application/json" };
+    const accessToken = byId("siteAccessToken").value.trim();
+    if (accessToken) headers.Authorization = "Bearer " + accessToken;
+    const response = await fetch("/api/site-audit", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        url,
+        authorization: { confirmed: true, basis }
+      }),
+      cache: "no-store",
+      credentials: "same-origin",
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "Website audit failed (" + response.status + ").");
+    stateTools.siteResult = payload;
+    renderSiteAudit(payload);
+    byId("siteExportButton").disabled = false;
+    setToolStatus("Read-only website review completed. Review each signal; this is not a penetration test.", "success");
+  } catch (error) {
+    setToolStatus("siteStatus", error.message || "Website audit could not be completed.", "error");
+  } finally {
+    button.disabled = false;
+  }
+});
+
+byId("siteExportButton").addEventListener("click", () => {
+  if (stateTools.siteResult) downloadJson(stateTools.siteResult, "aegisforge-website-audit.json");
+});
+
 function selectTool(name) {
-  const ids = { source: "tool-source", finance: "tool-finance", scope: "tool-scope" };
+  const ids = { website: "tool-site", source: "tool-source", finance: "tool-finance", scope: "tool-scope" };
   for (const [key, id] of Object.entries(ids)) byId(id).hidden = key !== name;
   resultsSection.hidden = name !== "source" || !state.result;
   for (const button of document.querySelectorAll(".tool-tab")) {
@@ -559,3 +642,5 @@ byId("scopeResetButton").addEventListener("click", () => {
 byId("scopeExportButton").addEventListener("click", () => {
   if (stateTools.scopeResult) downloadJson(stateTools.scopeResult, "aegisforge-assessment-plan.json");
 });
+
+selectTool("website");

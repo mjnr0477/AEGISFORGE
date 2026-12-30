@@ -179,14 +179,15 @@ class AegisForgeRequestHandler(BaseHTTPRequestHandler):
 
     def _allowed_hosts(self) -> set[str]:
         port = self.server.server_port
-        allowed = {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
         if getattr(self.server, "is_public", False):
+            allowed = set()
             hostname = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").strip().lower()
             if hostname:
                 allowed.add(hostname)
             configured = os.environ.get("AEGISFORGE_ALLOWED_HOSTS", "")
             allowed.update(item.strip().lower() for item in configured.split(",") if item.strip())
-        return allowed
+            return allowed
+        return {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
 
     def _check_api_auth(self) -> bool:
         required = os.environ.get("AEGISFORGE_ACCESS_TOKEN", "")
@@ -234,7 +235,7 @@ class AegisForgeRequestHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         if not self._check_host():
-            self._send_json(403, {"error": "Only loopback Host headers are accepted."})
+            self._send_json(403, {"error": "The request Host header is not allowed."})
             return
         path = urlsplit(self.path).path
         if path == "/healthz":

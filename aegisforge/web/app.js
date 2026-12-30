@@ -295,7 +295,7 @@ async function runScan() {
     const scanUrl = byId("dependencyOnline").checked ? "/api/scan?online-dependencies=1" : "/api/scan";
     const response = await fetch(scanUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/zip" },
+      headers: apiHeaders("application/zip"),
       body: state.file,
       signal: state.controller.signal,
       cache: "no-store",
@@ -382,6 +382,14 @@ const scopeEditor = byId("scopeManifest");
 const scopePlanButton = byId("scopePlanButton");
 const defaultScopeManifest = scopeEditor.value;
 
+function apiHeaders(contentType) {
+  const headers = contentType ? { "Content-Type": contentType } : {};
+  const input = byId("siteAccessToken");
+  const token = input ? input.value.trim() : "";
+  if (token) headers.Authorization = "Bearer " + token;
+  return headers;
+}
+
 function setToolStatus(id, message, tone = "") {
   const node = byId(id);
   node.textContent = message;
@@ -453,9 +461,7 @@ byId("siteAuditButton").addEventListener("click", async () => {
   byId("siteResults").hidden = true;
   setToolStatus("siteStatus", "Sending one bounded, read-only request to the selected public page…");
   try {
-    const headers = { "Content-Type": "application/json" };
-    const accessToken = byId("siteAccessToken").value.trim();
-    if (accessToken) headers.Authorization = "Bearer " + accessToken;
+    const headers = apiHeaders("application/json");
     const response = await fetch("/api/site-audit", {
       method: "POST",
       headers,
@@ -553,7 +559,7 @@ financeButton.addEventListener("click", async () => {
   try {
     const response = await fetch("/api/finance-audit", {
       method: "POST",
-      headers: { "Content-Type": "text/csv" },
+      headers: apiHeaders("text/csv"),
       body: file,
       cache: "no-store",
       credentials: "same-origin",
@@ -615,7 +621,7 @@ scopePlanButton.addEventListener("click", async () => {
   try {
     const response = await fetch("/api/assessment-plan", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: apiHeaders("application/json"),
       body: JSON.stringify(manifest),
       cache: "no-store",
       credentials: "same-origin",

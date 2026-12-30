@@ -1,3 +1,11 @@
+## 0.6.1 — hardened project discovery
+
+- Added a read-only inventory for Python, JavaScript/TypeScript, Rust, Go, Java/Kotlin, Dart/Flutter, PHP, Ruby and .NET projects.
+- Identifies likely entrypoints, tests, CI workflows, container definitions, infrastructure folders and package script names without running project code.
+- Uses descriptor-relative directory and file opens with no-follow flags to prevent symlink traversal and path-swap escapes.
+- Enforces file, directory, depth and package metadata limits; reports incomplete traversal rather than implying a complete inventory.
+- Added CLI, tool-registry and regression coverage for symlink rejection, bounded metadata reads, traversal limits and non-execution of package scripts.
+
 ## 0.6.0 — development build
 
 - Added local dependency inventory for supported resolved lockfiles across Python, npm, Rust, Go, PHP, Ruby and Gradle ecosystems.

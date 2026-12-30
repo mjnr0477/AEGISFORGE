@@ -241,3 +241,42 @@ button:disabled { cursor:not-allowed; opacity:.52; }
   .dependency-opt-in { padding: 10px; }
   .dependency-audit-panel .project-map-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+
+/* Passive website audit */
+.site-panel { padding: 28px 25px; background: #171d20; }
+.site-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; margin-top: 18px; }
+.site-field { display: grid; gap: 7px; color: #c2ccc7; font: 10px var(--mono); letter-spacing: .04em; text-transform: uppercase; }
+.site-field-wide { grid-column: 1 / -1; }
+.site-field input, .site-field select {
+  width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--line);
+  border-radius: 5px; background: #101618; color: var(--text); font: 12px var(--sans);
+}
+.site-field small { color: var(--muted); font: 10px/1.5 var(--sans); letter-spacing: 0; text-transform: none; }
+.site-authorization {
+  display: flex; align-items: flex-start; gap: 10px; margin: 17px 0 4px; padding: 13px;
+  border: 1px solid var(--line); border-radius: 5px; background: #141a1d; cursor: pointer;
+}
+.site-authorization input { flex: 0 0 auto; width: 16px; height: 16px; margin: 1px 0 0; accent-color: var(--accent); }
+.site-authorization strong { display: block; font-size: 11px; font-weight: 600; }
+.site-authorization small { display: block; margin-top: 4px; color: var(--muted); font-size: 10px; line-height: 1.5; }
+.site-actions { margin-top: 15px; }
+.site-summary { margin: 15px 0; }
+.site-checks { display: grid; gap: 10px; }
+.site-check { border: 1px solid var(--line); border-radius: 5px; padding: 13px 15px; background: #131a1d; }
+.site-check.finding { border-left: 3px solid var(--critical); }
+.site-check.review { border-left: 3px solid var(--accent); }
+.site-check.pass { border-left: 3px solid var(--success); }
+.site-check-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.site-check-status { font: 9px var(--mono); text-transform: uppercase; letter-spacing: .08em; }
+.site-check-status.finding { color: #ff9184; }
+.site-check-status.review { color: var(--accent); }
+.site-check-status.pass { color: var(--success); }
+.site-check h3 { margin: 8px 0 5px; font-size: 13px; }
+.site-check-detail, .site-check-recommendation { margin: 5px 0; color: #b5c0bb; font-size: 10px; line-height: 1.6; }
+.site-check-recommendation { color: #e0c18b; }
+@media (max-width: 760px) {
+  .site-panel { padding: 16px; }
+  .site-form-grid { grid-template-columns: 1fr; }
+  .site-field-wide { grid-column: auto; }
+}

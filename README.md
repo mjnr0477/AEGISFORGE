@@ -2,7 +2,7 @@
 
 **Scope-bound system discovery and security assessment workbench.** AegisForge is being expanded beyond source scanning to build target-specific investigation plans for financial systems, payment flows, crypto exchanges, smart contracts, brokers, servers, network appliances, IoT devices and robots. It analyzes locally supplied evidence, produces findings and test hypotheses, and keeps every assessment inside a declared authorization boundary. It remains local-first and does not require an external AI API, telemetry service or cloud model.
 
-## Development build: 0.6.0
+## Development build: 0.6.1
 
 The repository includes the source/configuration scanner, Python project mapper and deterministic repair runner, an authorization-scoped assessment planner, a financial-ledger CSV auditor, a Solidity source-pattern auditor, and a dependency inventory with optional OSV.dev advisory lookup. The dependency inventory works offline; online vulnerability lookup is an explicit opt-in. Other planning and audit commands do not interact with live banks, brokerages, wallets, devices or networks.
 
@@ -98,6 +98,15 @@ aegisforge map ./my-project --format json
 ~~~
 
 The project map indexes Python modules, imports, classes, functions, and syntactic call sites. It uses the AST without importing or executing project code. If a Python file cannot be parsed, the map records a warning and returns exit code 2 rather than silently treating that file as fully analyzed. This is a structural index, not a complete semantic call graph.
+
+### Discover an unfamiliar project
+
+~~~bash
+aegisforge inspect ./my-project
+aegisforge inspect ./my-project --format json --output inventory.json
+~~~
+
+Project discovery inventories common manifests for Python, JavaScript/TypeScript, Rust, Go, Java/Kotlin, Dart/Flutter, PHP, Ruby and .NET. It also reports likely entrypoints, test directories, CI workflows, container definitions, infrastructure folders and names of package scripts. It never runs scripts, imports project code, installs dependencies or modifies files. Traversal is bounded and uses descriptor-relative no-follow operations; symlinks and special files are skipped. Platforms without those filesystem safety primitives are rejected rather than scanned with weaker guarantees. This is an inventory, not a semantic understanding of every language or a build/test runner.
 
 ### Local data-flow checks
 

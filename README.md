@@ -125,6 +125,19 @@ aegisforge serve
 
 Open http://127.0.0.1:8765 in that device's browser. Choose a ZIP archive (maximum 25 MB). The server binds only to 127.0.0.1 or ::1, rejects cross-origin requests, validates ZIP paths and symlinks, enforces extraction limits, scans supported source files in a temporary directory, and removes that directory after the scan. Results include security findings plus a Python project-structure panel showing modules, classes, functions, imports and call sites. Temporary directory names and absolute source roots are not included in the browser report. The archive is not sent to a remote host.
 
+
+### Passive public website audit
+
+The **Website audit** tab accepts one clean HTTP or HTTPS page URL for a first-pass, read-only review. It sends a bounded unauthenticated GET request for that page only, reads response headers, and does not download the page body. It checks visible transport, security-header, cookie-attribute and CORS signals. The operator must affirm that the site is owned, covered by written permission, or part of an approved lab. That self-attestation is not independently verified.
+
+The audit refuses localhost, private/reserved IP addresses, non-standard ports, URL credentials, query strings and fragments. DNS answers are checked and the connection is pinned to a validated public IP. Redirects are limited to the same hostname; HTTPS-to-HTTP and cross-host redirects are blocked. No crawling, login attempts, brute force, exploit payloads, form submissions, code execution or state changes are performed. Findings are signals for human review, not proof of exploitable vulnerabilities. A clean result is not a security certification.
+
+### Protected Render hosting
+
+AegisForge can run as a protected Render web service using the repository's `render.yaml` blueprint. Public binding is refused unless a strong `AEGISFORGE_ACCESS_TOKEN` (at least 32 characters) and an allowed public hostname are configured. Render provides `RENDER_EXTERNAL_HOSTNAME`; custom hostnames can be added as comma-separated values in `AEGISFORGE_ALLOWED_HOSTS`. Set the access token as a secret environment variable in the hosting dashboard; do not put it in Git, a URL, or a source file. Browser API requests require HTTPS same-origin plus the bearer token. The status endpoint is public but returns only a basic health status.
+
+Hosted ZIP scans are processed in temporary storage and removed after each request; AegisForge does not persist uploaded archives or reports. The service is an early protected workbench, not a continuously crawling scanner or an autonomous vulnerability-fixing service. Automatic repairs remain limited to explicitly supported local code changes and require a separate human approval.
+
 ### Baselines, repairs and missions
 
 ~~~bash

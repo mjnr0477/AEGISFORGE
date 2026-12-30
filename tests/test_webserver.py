@@ -6,6 +6,7 @@ import threading
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 from aegisforge.webserver import create_server, scan_archive_bytes
 
@@ -85,6 +86,46 @@ class LocalServerTests(unittest.TestCase):
         self.server.shutdown()
         self.server.server_close()
         self.thread.join(timeout=2)
+
+    def test_health_endpoint_is_available(self):
+        connection=http.client.HTTPConnection("127.0.0.1",self.port,timeout=3)
+        connection.request("GET","/healthz",headers={"Host":self.host})
+        response=connection.getresponse()
+        payload=json.loads(response.read())
+        self.assertEqual(response.status,200)
+        self.assertEqual(payload,{"status":"ok","service":"AegisForge"})
+        connection.close()
+
+    def test_site_audit_requires_explicit_authorization(self):
+        connection=http.client.HTTPConnection("127.0.0.1",self.port,timeout=3)
+        connection.request("POST","/api/site-audit",body=json.dumps({
+            "url":"https://example.com/",
+            "authorization":{"confirmed":False,"basis":"owned_asset"}
+        }),headers={
+            "Host":self.host,"Origin":f"http://{self.host}","Content-Type":"application/json"
+        })
+        response=connection.getresponse()
+        payload=json.loads(response.read())
+        self.assertEqual(response.status,403)
+        self.assertIn("Confirm",payload["error"])
+        connection.close()
+
+    def test_site_audit_calls_only_the_passive_audit_handler_after_confirmation(self):
+        expected={"operation":"passive_public_site_audit","checks":[]}
+        with patch("aegisforge.webserver.audit_public_site",return_value=expected) as audit:
+            connection=http.client.HTTPConnection("127.0.0.1",self.port,timeout=3)
+            connection.request("POST","/api/site-audit",body=json.dumps({
+                "url":"https://example.com/",
+                "authorization":{"confirmed":True,"basis":"owned_asset"}
+            }),headers={
+                "Host":self.host,"Origin":f"http://{self.host}","Content-Type":"application/json"
+            })
+            response=connection.getresponse()
+            payload=json.loads(response.read())
+            self.assertEqual(response.status,200)
+            self.assertEqual(payload,expected)
+            audit.assert_called_once_with("https://example.com/")
+            connection.close()
 
     def test_serves_local_workbench(self):
         connection=http.client.HTTPConnection("127.0.0.1",self.port,timeout=3)

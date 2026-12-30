@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .models import Finding, ScanResult
+from .discovery import discover_project
 from .project_map import ProjectMap, build_project_map
 from .repairs import RepairProposal, apply_repairs, propose_repairs
 from .scanner import scan_directory
@@ -67,6 +68,12 @@ class ToolRegistry:
 def create_local_registry() -> ToolRegistry:
     """Create the built-in, offline tool set."""
     registry = ToolRegistry()
+    registry.register(ActionTool(
+        "discover_project",
+        "Inventory supported project ecosystems, entrypoints, tests, CI, containers and infrastructure without executing project content.",
+        discover_project,
+        mutates=False,
+    ))
     registry.register(ActionTool(
         "scan_project",
         "Read and statically analyze supported source and configuration files in a local directory.",

@@ -158,6 +158,7 @@ def discover_project(target: str | Path) -> ProjectInventory:
     directory_fd = os.open(str(root), _directory_flags())
     stack: list[tuple[int, int, str]] = [(directory_fd, 0, ".")]
 
+    stop_traversal = False
     try:
         while stack:
             current_fd, depth, relative_directory = stack.pop()
@@ -212,7 +213,7 @@ def discover_project(target: str | Path) -> ProjectInventory:
                     try:
                         if result.files_seen >= MAX_FILES:
                             result.truncated = True
-                            stack.clear()
+                            stop_traversal = True
                             break
                         result.files_seen += 1
 
@@ -243,6 +244,8 @@ def discover_project(target: str | Path) -> ProjectInventory:
                         os.close(file_fd)
             finally:
                 os.close(current_fd)
+            if stop_traversal:
+                break
     finally:
         # If a safety limit or unexpected error stopped traversal, close queued FDs.
         for queued_fd, _queued_depth, _queued_path in stack:

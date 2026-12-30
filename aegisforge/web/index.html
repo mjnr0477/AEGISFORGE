@@ -18,7 +18,7 @@
     </a>
     <div class="top-meta">
       <span class="live-dot"></span>
-      <span>LOCAL WORKBENCH</span>
+      <span>AUTHORIZED WORKBENCH</span>
       <span class="version" id="version">v0.6.0</span>
     </div>
   </header>
@@ -27,21 +27,76 @@
     <section class="intro" aria-labelledby="page-title">
       <div class="eyebrow"><span class="eyebrow-line"></span> SYSTEM DISCOVERY / SECURITY FIELD LAB</div>
       <h1 id="page-title">Understand the system.<br><span>Find the weak seam.</span></h1>
-      <p class="intro-copy">Review software, financial exports, smart contracts and scoped system assets. AegisForge builds target-specific investigation plans and analyzes supplied evidence locally. Live assessments remain limited to explicitly authorized interfaces.</p>
+      <p class="intro-copy">Review a public website’s visible security posture, inspect software source, audit financial exports and build scoped assessment plans. Website checks are passive and read-only; code scans remain local and never execute uploaded source.</p>
       <div class="trust-strip" aria-label="Processing guarantees">
-        <span><b>01</b> NO AI API</span>
-        <span><b>02</b> NO CLOUD UPLOAD</span>
+        <span><b>01</b> NO EXPLOIT PAYLOADS</span>
+        <span><b>02</b> EXPLICIT SCOPE</span>
         <span><b>03</b> SOURCE NEVER EXECUTED</span>
       </div>
     </section>
       <nav class="tool-tabs" aria-label="Assessment tools">
-        <button class="tool-tab active" type="button" data-tool="source" aria-pressed="true">Software scan</button>
+        <button class="tool-tab active" type="button" data-tool="website" aria-pressed="true">Website audit</button>
+        <button class="tool-tab" type="button" data-tool="source" aria-pressed="false">Code scan</button>
         <button class="tool-tab" type="button" data-tool="finance" aria-pressed="false">Financial audit</button>
         <button class="tool-tab" type="button" data-tool="scope" aria-pressed="false">Assessment planner</button>
       </nav>
 
 
-    <section class="workbench tool-panel" id="tool-source" aria-label="Local project scan">
+    <section class="tool-panel site-panel" id="tool-site" aria-label="Passive public website audit">
+      <div class="tool-panel-heading">
+        <div>
+          <div class="eyebrow">PUBLIC SURFACE / READ-ONLY</div>
+          <h2>Inspect a website</h2>
+          <p>Check the headers and transport configuration visible on one public page. This is a first-pass review, not a penetration test.</p>
+        </div>
+        <span class="step-state">ONE PAGE · GET ONLY</span>
+      </div>
+      <div class="site-form-grid">
+        <label class="site-field site-field-wide" for="siteUrl">
+          <span>Website URL</span>
+          <input id="siteUrl" type="url" inputmode="url" placeholder="https://your-domain.example" autocomplete="url" maxlength="2048" required>
+          <small>Use a clean page URL without query strings, fragments or login credentials.</small>
+        </label>
+        <label class="site-field" for="siteAuthorizationBasis">
+          <span>Authorization basis</span>
+          <select id="siteAuthorizationBasis" required>
+            <option value="">Choose one</option>
+            <option value="owned_asset">I own or operate this website</option>
+            <option value="written_permission">I have written permission from the owner</option>
+            <option value="approved_lab">This is an approved test lab</option>
+          </select>
+        </label>
+        <label class="site-field" for="siteAccessToken">
+          <span>Workbench access token</span>
+          <input id="siteAccessToken" type="password" autocomplete="off" placeholder="Required on protected hosted deployments">
+          <small>Used only for this request; it is not saved in browser storage.</small>
+        </label>
+      </div>
+      <label class="site-authorization" for="siteAuthorize">
+        <input id="siteAuthorize" type="checkbox">
+        <span><strong>I confirm this target is within my authorized scope.</strong><small>This declaration is an operator confirmation, not independent proof of ownership or permission.</small></span>
+      </label>
+      <div class="tool-input-row site-actions">
+        <button class="button button-primary" id="siteAuditButton" type="button">Run passive website audit</button>
+        <button class="button button-outline" id="siteExportButton" type="button" disabled>Export report ↓</button>
+      </div>
+      <p class="tool-status" id="siteStatus" role="status" aria-live="polite">No website has been checked.</p>
+      <div id="siteResults" hidden>
+        <div class="tool-result-heading">
+          <div>
+            <div class="eyebrow">OBSERVED RESPONSE / REVIEW SIGNALS</div>
+            <h3>Website audit report</h3>
+            <p class="scan-meta" id="siteMeta"></p>
+          </div>
+        </div>
+        <div class="summary-grid site-summary" id="siteSummary"></div>
+        <div class="site-checks" id="siteChecks"></div>
+        <p class="limit-copy">Only one unauthenticated page response is checked. No crawling, form submissions, login attempts, exploit payloads or state changes are performed. Validate every signal manually; a clean result is not a security certification.</p>
+      </div>
+      <p class="limit-copy">Safety boundary: local/private/reserved addresses and non-standard ports are rejected. Redirects stay on the same hostname and cannot downgrade HTTPS. The request uses GET with a one-byte range hint and does not read the response body.</p>
+    </section>
+
+    <section class="workbench tool-panel" id="tool-source" hidden aria-label="Local project scan">
       <div class="workbench-main">
         <div class="section-head">
           <div>

@@ -143,14 +143,14 @@ def _request_once(url: str, hostname: str, port: int, scheme: str, address: str)
         connection = _PinnedHTTPConnection(hostname, address, port, REQUEST_TIMEOUT_SECONDS)
 
     request_path = parsed.path or "/"
-    connection.request("GET", request_path, headers={
-        "Host": (f"[{hostname}]" if ":" in hostname else hostname) if port in {80, 443} else f"{hostname}:{port}",
-        "User-Agent": USER_AGENT,
-        "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
-        "Range": "bytes=0-0",
-        "Connection": "close",
-    })
     try:
+        connection.request("GET", request_path, headers={
+            "Host": (f"[{hostname}]" if ":" in hostname else hostname) if port in {80, 443} else f"{hostname}:{port}",
+            "User-Agent": USER_AGENT,
+            "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
+            "Range": "bytes=0-0",
+            "Connection": "close",
+        })
         response = connection.getresponse()
         headers: dict[str, list[str]] = {}
         for key, value in response.getheaders():

@@ -35,6 +35,12 @@ class ToolRegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"tool name"):
             registry.register(ActionTool("../write","unsafe",lambda:None))
 
+    def test_project_discovery_is_registered_as_read_only(self):
+        catalog = create_local_registry().describe()
+        discovery = next(item for item in catalog if item["name"] == "discover_project")
+        self.assertFalse(discovery["mutates"])
+        self.assertNotIn("handler", discovery)
+
     def test_tool_catalog_does_not_expose_handlers(self):
         registry=ToolRegistry()
         registry.register(ActionTool("inspect","Read-only inspection",lambda:None))

@@ -1,8 +1,10 @@
 """Loopback-only browser console with strict, non-executing ZIP inspection."""
 from __future__ import annotations
 
+import hmac
 import ipaddress
 import json
+import os
 import socket
 import stat
 import tempfile
@@ -20,6 +22,7 @@ from .assessments import MAX_FINANCIAL_CSV_BYTES, audit_financial_csv, build_ass
 from .contracts import audit_smart_contracts
 from .dependencies import audit_dependencies, is_supported_lockfile
 from .models import Finding, SEVERITY_ORDER
+from .site_audit import SiteAuditError, audit_public_site
 
 MAX_ARCHIVE_BYTES = 25 * 1024 * 1024
 MAX_ARCHIVE_ENTRIES = min(MAX_ENTRIES, 10_000)
@@ -176,7 +179,25 @@ class AegisForgeRequestHandler(BaseHTTPRequestHandler):
 
     def _allowed_hosts(self) -> set[str]:
         port = self.server.server_port
-        return {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
+        allowed = {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
+        if getattr(self.server, "is_public", False):
+            hostname = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").strip().lower()
+            if hostname:
+                allowed.add(hostname)
+            configured = os.environ.get("AEGISFORGE_ALLOWED_HOSTS", "")
+            allowed.update(item.strip().lower() for item in configured.split(",") if item.strip())
+        return allowed
+
+    def _check_api_auth(self) -> bool:
+        required = os.environ.get("AEGISFORGE_ACCESS_TOKEN", "")
+        if not required and not getattr(self.server, "is_public", False):
+            return True
+        supplied = self.headers.get("Authorization", "")
+        if not supplied.startswith("Bearer "):
+            return False
+        candidate = supplied[7:].strip()
+        return bool(required) and hmac.compare_digest(candidate, required)
+
 
     def _send_bytes(self, status: int, body: bytes, content_type: str) -> None:
         self.send_response(status)
@@ -203,13 +224,22 @@ class AegisForgeRequestHandler(BaseHTTPRequestHandler):
         if not origin:
             return False
         parsed = urlsplit(origin)
-        return parsed.scheme == "http" and parsed.netloc.lower() == self.headers.get("Host", "").strip().lower() and not parsed.username and not parsed.password and parsed.path in ("", "/") and not parsed.query and not parsed.fragment
+        expected_scheme = "https" if getattr(self.server, "is_public", False) else "http"
+        return (
+            parsed.scheme.lower() == expected_scheme
+            and parsed.netloc.lower() == self.headers.get("Host", "").strip().lower()
+            and not parsed.username and not parsed.password
+            and parsed.path in ("", "/") and not parsed.query and not parsed.fragment
+        )
 
     def do_GET(self) -> None:
         if not self._check_host():
             self._send_json(403, {"error": "Only loopback Host headers are accepted."})
             return
         path = urlsplit(self.path).path
+        if path == "/healthz":
+            self._send_json(200, {"status": "ok", "service": "AegisForge"})
+            return
         asset = STATIC_ASSETS.get(path)
         if asset is None:
             self._send_json(404, {"error": "Not found."})
@@ -255,7 +285,10 @@ class AegisForgeRequestHandler(BaseHTTPRequestHandler):
             self._send_json(403, {"error": "Only loopback Host headers are accepted."})
             return
         if not self._check_origin():
-            self._send_json(403, {"error": "Same-origin local requests are required."})
+            self._send_json(403, {"error": "Same-origin requests are required."})
+            return
+        if not self._check_api_auth():
+            self._send_json(401, {"error": "A valid AegisForge access token is required."})
             return
 
         parsed_path = urlsplit(self.path)
@@ -273,6 +306,38 @@ class AegisForgeRequestHandler(BaseHTTPRequestHandler):
                 return
             except (OSError, ValueError, RuntimeError) as exc:
                 self._send_json(422, {"error": f"Local scan could not be completed: {exc}"})
+                return
+            self._send_json(200, result)
+            return
+
+        if path == "/api/site-audit":
+            body = self._read_body(("application/json",), 8192)
+            if body is None:
+                return
+            try:
+                payload = json.loads(body.decode("utf-8"))
+                if not isinstance(payload, dict):
+                    raise ValueError("request must be a JSON object")
+                authorization = payload.get("authorization")
+                if (
+                    not isinstance(authorization, dict)
+                    or authorization.get("confirmed") is not True
+                    or authorization.get("basis") not in {"owned_asset", "written_permission", "approved_lab"}
+                ):
+                    self._send_json(403, {"error": "Confirm that you own the website, have written permission, or are using an approved lab."})
+                    return
+                target = payload.get("url")
+                if not isinstance(target, str):
+                    raise ValueError("url must be a website URL")
+                result = audit_public_site(target)
+            except SiteAuditError as exc:
+                self._send_json(400, {"error": str(exc)})
+                return
+            except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+                self._send_json(400, {"error": f"Website audit request is invalid: {exc}"})
+                return
+            except (OSError, RuntimeError) as exc:
+                self._send_json(502, {"error": "The read-only website request could not be completed safely."})
                 return
             self._send_json(200, result)
             return
@@ -322,27 +387,50 @@ class AegisForgeRequestHandler(BaseHTTPRequestHandler):
         self._send_json(404, {"error": "Not found."})
 
 def create_server(host: str = "127.0.0.1", port: int = 8765) -> AegisForgeLocalServer:
-    """Create an HTTP server bound exclusively to an IPv4/IPv6 loopback address."""
+    """Create a loopback server, or a token-protected public IPv4 server."""
     try:
         address = ipaddress.ip_address(host)
     except ValueError as exc:
-        raise ValueError("host must be a loopback IP address (127.0.0.1 or ::1)") from exc
-    if not address.is_loopback:
-        raise ValueError("AegisForge's browser console may only bind to loopback addresses.")
+        raise ValueError("host must be 127.0.0.1, ::1, or 0.0.0.0") from exc
+    is_public = address == ipaddress.ip_address("0.0.0.0")
+    if not address.is_loopback and not is_public:
+        raise ValueError("AegisForge may bind publicly only to 0.0.0.0; all other non-loopback binds are refused.")
+    if is_public:
+        token = os.environ.get("AEGISFORGE_ACCESS_TOKEN", "")
+        hosts = {
+            item.strip().lower()
+            for item in os.environ.get("AEGISFORGE_ALLOWED_HOSTS", "").split(",")
+            if item.strip()
+        }
+        render_hostname = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").strip().lower()
+        if render_hostname:
+            hosts.add(render_hostname)
+        if len(token) < 32:
+            raise ValueError("Public hosting requires AEGISFORGE_ACCESS_TOKEN with at least 32 characters.")
+        if not hosts:
+            raise ValueError("Public hosting requires RENDER_EXTERNAL_HOSTNAME or AEGISFORGE_ALLOWED_HOSTS.")
+        if any("://" in item or "/" in item or " " in item for item in hosts):
+            raise ValueError("Allowed hosts must be bare hostnames without schemes, paths, or spaces.")
     if type(port) is not int or not 0 <= port <= 65535:
         raise ValueError("port must be an integer from 0 to 65535")
     server_class = type(
-        "AegisForgeLoopbackHTTPServer",
+        "AegisForgeHTTPServer",
         (AegisForgeLocalServer,),
         {"address_family": socket.AF_INET6 if address.version == 6 else socket.AF_INET},
     )
-    return server_class((str(address), port), AegisForgeRequestHandler)
+    server = server_class((str(address), port), AegisForgeRequestHandler)
+    server.is_public = is_public
+    return server
 
 def serve(host: str = "127.0.0.1", port: int = 8765) -> None:
     server = create_server(host, port)
     printable_host = f"[{host}]" if ":" in host else host
-    print(f"AegisForge local workbench: http://{printable_host}:{server.server_port}")
-    print("Local-only server. Keep this terminal open; press Ctrl+C to stop.")
+    if getattr(server, "is_public", False):
+        print(f"AegisForge protected website workbench listening on {printable_host}:{server.server_port}")
+        print("HTTPS origin checks and a bearer access token are required for API requests.")
+    else:
+        print(f"AegisForge local workbench: http://{printable_host}:{server.server_port}")
+        print("Local-only server. Keep this terminal open; press Ctrl+C to stop.")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

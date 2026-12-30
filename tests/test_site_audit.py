@@ -4,6 +4,7 @@ from unittest.mock import patch
 from aegisforge.site_audit import (
     SiteAuditError,
     SiteResponse,
+    _fetch_site,
     _resolve_public_ip,
     _validate_url,
     audit_public_site,
@@ -63,6 +64,26 @@ class WebsiteUrlBoundaryTests(unittest.TestCase):
 
 
 class WebsiteAuditReportTests(unittest.TestCase):
+    def test_cross_hostname_redirect_is_not_followed(self):
+        with patch("aegisforge.site_audit._resolve_public_ip", return_value="93.184.216.34"), \
+             patch("aegisforge.site_audit._request_once", return_value=(
+                 302, "Found", {"location": ["https://other.example/private"]}, None
+             )) as request:
+            result = _fetch_site("https://example.com/")
+        self.assertEqual(result.status_code, 0)
+        self.assertIn("different hostname", result.redirect_blocked.lower())
+        request.assert_called_once()
+
+    def test_https_to_http_redirect_is_not_followed(self):
+        with patch("aegisforge.site_audit._resolve_public_ip", return_value="93.184.216.34"), \
+             patch("aegisforge.site_audit._request_once", return_value=(
+                 301, "Moved", {"location": ["http://example.com/"]}, None
+             )) as request:
+            result = _fetch_site("https://example.com/")
+        self.assertEqual(result.status_code, 0)
+        self.assertIn("https to http", result.redirect_blocked.lower())
+        request.assert_called_once()
+
     def test_builds_header_report_without_html_or_cookie_values(self):
         response = SiteResponse(
             requested_url="https://example.com/",

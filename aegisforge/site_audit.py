@@ -144,7 +144,7 @@ def _request_once(url: str, hostname: str, port: int, scheme: str, address: str)
 
     request_path = parsed.path or "/"
     connection.request("GET", request_path, headers={
-        "Host": hostname if port in {80, 443} else f"{hostname}:{port}",
+        "Host": (f"[{hostname}]" if ":" in hostname else hostname) if port in {80, 443} else f"{hostname}:{port}",
         "User-Agent": USER_AGENT,
         "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
         "Range": "bytes=0-0",
@@ -206,7 +206,7 @@ def _fetch_site(url: str) -> SiteResponse:
                 reason=reason,
                 headers=headers,
                 redirect_count=redirect_count,
-                tls_verified=tls_verified,
+                tls_verified=(scheme == "https"),
                 certificate_expires_at=certificate_expires_at,
                 redirect_blocked=redirect_blocked,
             )
@@ -361,8 +361,8 @@ def audit_public_site(url: str) -> dict[str, object]:
     if set_cookies:
         insecure = []
         for index, cookie in enumerate(set_cookies, start=1):
-            lowered = cookie.lower()
-            missing = [flag for flag in ("secure", "httponly", "samesite") if not any(part.strip().startswith(flag) for part in lowered.split(";")[1:])]
+            attributes = {part.strip().split("=", 1)[0].lower() for part in cookie.split(";")[1:] if part.strip()}
+            missing = [flag for flag in ("secure", "httponly", "samesite") if flag not in attributes]
             if missing:
                 insecure.append(f"cookie {index} is missing {', '.join(missing)}")
         if insecure:

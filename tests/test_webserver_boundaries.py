@@ -1,5 +1,6 @@
 import http.client
 import io
+import json
 import tempfile
 import threading
 import unittest
@@ -52,6 +53,50 @@ class ArchiveLimitTests(unittest.TestCase):
     def test_server_validates_port(self):
         with self.assertRaisesRegex(ValueError,"port"):
             create_server("127.0.0.1",-1)
+
+
+class PublicServerBoundaryTests(unittest.TestCase):
+    def setUp(self):
+        self.environment = patch.dict("os.environ", {
+            "AEGISFORGE_ACCESS_TOKEN": "t" * 40,
+            "RENDER_EXTERNAL_HOSTNAME": "aegisforge.onrender.com",
+        }, clear=True)
+        self.environment.start()
+        self.server = create_server("0.0.0.0", 0)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.port = self.server.server_address[1]
+        self.host = "aegisforge.onrender.com"
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=2)
+        self.environment.stop()
+
+    def test_public_health_check_accepts_configured_host(self):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=3)
+        connection.request("GET", "/healthz", headers={"Host": self.host})
+        response = connection.getresponse()
+        self.assertEqual(response.status, 200)
+        self.assertEqual(json.loads(response.read())["status"], "ok")
+        connection.close()
+
+    def test_public_api_rejects_missing_bearer_token(self):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=3)
+        connection.request("POST", "/api/site-audit", body=json.dumps({
+            "url": "https://example.com/",
+            "authorization": {"confirmed": True, "basis": "owned_asset"},
+        }), headers={
+            "Host": self.host,
+            "Origin": "https://" + self.host,
+            "Content-Type": "application/json",
+        })
+        response = connection.getresponse()
+        payload = json.loads(response.read())
+        self.assertEqual(response.status, 401)
+        self.assertIn("access token", payload["error"].lower())
+        connection.close()
 
 class LocalServerBoundaryTests(unittest.TestCase):
     def setUp(self):

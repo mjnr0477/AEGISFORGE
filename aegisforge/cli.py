@@ -39,8 +39,8 @@ def build_parser() -> argparse.ArgumentParser:
     repair.add_argument("--apply", action="store_true", help="Apply supported changes after creating backups")
     repair.add_argument("--backup-dir", help="Optional directory for original-file backups")
 
-    server = commands.add_parser("serve", help="Open the local browser security workbench")
-    server.add_argument("--host", choices=("127.0.0.1", "::1"), default="127.0.0.1")
+    server = commands.add_parser("serve", help="Open the browser security workbench (public hosting requires a bearer token)")
+    server.add_argument("--host", choices=("127.0.0.1", "::1", "0.0.0.0"), default="127.0.0.1")
     server.add_argument("--port", type=int, default=8765)
 
     commands.add_parser("rules", help="List checks included in this release")

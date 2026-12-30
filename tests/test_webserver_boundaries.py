@@ -24,11 +24,30 @@ class ArchiveLimitTests(unittest.TestCase):
         with self.assertRaisesRegex(ArchiveValidationError,"unsafe archive path"):
             scan_archive_bytes(output.getvalue())
 
-    def test_server_requires_loopback_literal(self):
-        for host in ("0.0.0.0","192.0.2.10","localhost"):
+    def test_server_refuses_unapproved_public_or_non_loopback_bindings(self):
+        for host in ("192.0.2.10", "localhost", "::"):
             with self.subTest(host=host):
-                with self.assertRaisesRegex(ValueError,"loopback"):
+                with self.assertRaisesRegex(ValueError, "loopback|host must"):
                     create_server(host,8765)
+
+    def test_public_bind_requires_long_token_and_allowed_host(self):
+        with patch.dict("os.environ", {}, clear=True):
+            with self.assertRaisesRegex(ValueError, "ACCESS_TOKEN"):
+                create_server("0.0.0.0", 8765)
+        with patch.dict("os.environ", {"AEGISFORGE_ACCESS_TOKEN": "short", "RENDER_EXTERNAL_HOSTNAME": "aegisforge.onrender.com"}, clear=True):
+            with self.assertRaisesRegex(ValueError, "at least 32 characters"):
+                create_server("0.0.0.0", 8765)
+
+    def test_public_bind_can_be_enabled_with_host_and_long_token(self):
+        with patch.dict("os.environ", {
+            "AEGISFORGE_ACCESS_TOKEN": "a" * 40,
+            "RENDER_EXTERNAL_HOSTNAME": "aegisforge.onrender.com",
+        }, clear=True):
+            server = create_server("0.0.0.0", 0)
+            try:
+                self.assertTrue(server.is_public)
+            finally:
+                server.server_close()
 
     def test_server_validates_port(self):
         with self.assertRaisesRegex(ValueError,"port"):

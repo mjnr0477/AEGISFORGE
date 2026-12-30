@@ -47,6 +47,16 @@ class WebAssetTests(unittest.TestCase):
         self.assertIn("online-dependencies=1",script)
         self.assertIn("renderDependencyAudit",script)
 
+    def test_workbench_includes_passive_website_audit(self):
+        package=files("aegisforge")
+        html=package.joinpath("web","index.html").read_text(encoding="utf-8")
+        script=package.joinpath("web","app.js").read_text(encoding="utf-8")
+        self.assertIn('id="tool-site"',html)
+        self.assertIn('data-tool="website"',html)
+        self.assertIn('id="siteAuthorize"',html)
+        self.assertIn('/api/site-audit',script)
+        self.assertIn('authorization: { confirmed: true, basis }',script)
+
     def test_finding_rendering_does_not_use_inner_html(self):
         script=files("aegisforge").joinpath("web","app.js").read_text(encoding="utf-8")
         self.assertNotIn(".innerHTML",script)
